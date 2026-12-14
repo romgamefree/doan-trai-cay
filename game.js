@@ -19,47 +19,102 @@ function isImageUrl(value) {
   catch { return false; }
 }
 
-const defaults = {quizTitle:'Đoán tên {n} loại quả',guess:5,reveal:3,background:'#07d6c2',pattern:true,sound:true,volume:55,music:true,musicVolume:32};
+const topicTemplates = [
+  [
+    "Đoán tên {n} loại quả",
+    "Đây là quả gì?"
+  ],
+  [
+    "Đoán tên {n} loài cá",
+    "Đây là loài cá gì?"
+  ],
+  [
+    "Đoán tên {n} con vật",
+    "Đây là con gì?"
+  ],
+  [
+    "Đoán tên {n} loài cây",
+    "Đây là cây gì?"
+  ],
+  [
+    "Đoán tên {n} hành tinh",
+    "Đây là hành tinh nào?"
+  ],
+  [
+    "Đoán tên {n} loại đậu",
+    "Đây là loại đậu gì?"
+  ],
+  [
+    "Bé đoán hình cùng chơi",
+    "Đây là gì?"
+  ]
+];
+const defaults = {videoIntro:true,videoCTA:true,brandEnabled:true,channelName:'',channelLogo:'',brandOpacity:42,prompt:"Đây là quả gì?",language:'vi',quizTitle:'Đoán tên {n} loại quả',guess:5,reveal:3,background:'#07d6c2',motion:!matchMedia("(prefers-reduced-motion: reduce)").matches,pattern:true,sound:true,volume:55,music:true,musicVolume:32};
 const preferences = {...defaults};
 function readOptions(values) {
   for (const [key,initial] of Object.entries(defaults)) {
     const value = values?.[key];
     if (typeof value !== typeof initial) continue;
+    if (key === 'language' && !['vi','en'].includes(value)) continue;
+    if(key==='channelLogo' && value && !value.startsWith('data:image/png;base64,')) continue;
+    if(key==='brandOpacity' && !(value>=10 && value<=100)) continue;
     if (key === 'background' && !/^#[0-9a-f]{6}$/i.test(value)) continue;
     if (['volume','musicVolume'].includes(key) && !(value >= 0 && value <= 100)) continue;
     if (['guess','reveal'].includes(key) && !(value >= .5 && value <= 120)) continue;
-    preferences[key] = key === 'quizTitle' ? value.trim().slice(0,80) || defaults.quizTitle : value;
+    if(key==='prompt' && (!value.trim() || value.length>80)) continue;
+    preferences[key] = key === 'quizTitle' ? value.trim().slice(0,80) || translate(defaults.quizTitle, preferences.language) : value;
   }
 }
 
-let audioContext;
-function enableAudio() {
-  if ((!preferences.sound && !preferences.music) || !window.AudioContext) return;
-  audioContext ??= new AudioContext();
-  audioContext.resume().catch(() => {});
+const tracks = Object.fromEntries(['orchard','intro','next','reveal','finish'].map(name => {
+  const track = new Audio('assets/audio/'+name+'.wav');
+  track.loop = name === 'orchard';
+  return [name,track];
+}));
+const suspendedTracks = new Set();
+function stopAudio() {
+  suspendedTracks.clear();
+  for (const track of Object.values(tracks)) {
+    track.pause();
+    track.currentTime = 0;
+  }
 }
-function note(hz, duration, delay = 0, music = false) {
-  const volume = music ? preferences.musicVolume * .38 : preferences.volume;
-  if (!(music ? preferences.music : preferences.sound) || !volume || audioContext?.state !== 'running') return;
-  const start = audioContext.currentTime + delay;
-  const oscillator = audioContext.createOscillator();
-  const gain = audioContext.createGain();
-  oscillator.frequency.value = hz;
-  gain.gain.setValueAtTime(.0001,start);
-  gain.gain.exponentialRampToValueAtTime(.18*volume/100,start+.008);
-  gain.gain.exponentialRampToValueAtTime(.0001,start+duration);
-  oscillator.connect(gain).connect(audioContext.destination);
-  oscillator.start(start);
-  oscillator.stop(start+duration);
+function playTrack(track) {
+  track.play().catch(error => {
+    if (error.name !== 'AbortError') console.warn('Audio playback failed',error);
+  });
+}
+function cue(name) {
+  const music = name === 'orchard';
+  const volume = music ? preferences.musicVolume : preferences.volume;
+  if (!(music ? preferences.music : preferences.sound) || !volume) return;
+  const track = tracks[name];
+  track.volume = volume/100;
+  track.currentTime = 0;
+  playTrack(track);
+}
+function pauseAudio() {
+  for (const track of Object.values(tracks)) {
+    if (!track.paused) {
+      suspendedTracks.add(track);
+      track.pause();
+    }
+  }
+}
+function resumeAudio() {
+  suspendedTracks.forEach(playTrack);
+  suspendedTracks.clear();
 }
 
+let comicMode = true;
 let backgroundImage = '';
-const melody = [523,659,784,659,587,698,880,698,494,587,740,587,523,659,784,0];
+
 let rounds = defaultRounds;
 try {
   const payload = JSON.parse(localStorage.getItem(storageKey));
   const saved = Array.isArray(payload) ? payload : payload?.rounds;
   readOptions(payload?.options);
+  comicMode = payload?.comicMode ?? (!payload?.backgroundImage && (!payload?.options?.background || payload.options.background===defaults.background));
   if (isImageUrl(payload?.backgroundImage) || /^data:image\/jpeg;base64,/.test(payload?.backgroundImage))
     backgroundImage = payload.backgroundImage;
   if (Array.isArray(saved) && saved.length && saved.every(row =>
@@ -68,7 +123,37 @@ try {
     Number.isInteger(row[2]) && levels[row[2]])) rounds = saved;
 } catch { /* Missing or unavailable storage: keep the built-in questions. */ }
 
+const t = text => translate(text, preferences.language);
+const settingsLabels = bindLabels(document.querySelector('#settings'));
+function applyLanguage() {
+  document.documentElement.lang = preferences.language;
+  settingsLabels(preferences.language);
+  screenButton.textContent = document.fullscreenElement ? t('Thoát toàn màn hình') : t('⛶ Toàn màn hình');
+}
 function setupEditor(onSave) {
+  const language = document.querySelector('#language');
+  const local = text => translate(text,language.value);
+  const editorLabels = bindLabels(editor);
+  const title = document.querySelector('#quizTitle');
+  const promptField = document.querySelector('#prompt');
+  const topic = document.querySelector('#topic');
+  topic.onchange = () => {
+    if(!topic.value) return;
+    const [heading,question] = topicTemplates[Number(topic.value)];
+    title.value = local(heading);
+    promptField.value = local(question);
+    topic.value = '';
+  };
+  const fruitName = (key,name) => language.value === 'en' ? key.replaceAll('-', ' ') : name;
+  language.onchange = () => {
+    editorLabels(language.value);
+    error.textContent = '';
+    [title,promptField].forEach((input,i)=>{
+      const match=topicTemplates.find(pair=>[pair[i],translate(pair[i],'en')].includes(input.value));
+      if(match) input.value=local(match[i]);
+    });
+    for (const row of rows.children) row.refreshLabels();
+  };
   editor.addEventListener('invalid', event => {
     const section = event.target.closest('details');
     if (section) section.open = true;
@@ -84,6 +169,7 @@ function setupEditor(onSave) {
   let fileVersion = 0;
   let reading = false;
   function showBackground() {
+    document.querySelector('#background').closest('label').style.display=mode.value==='comic'?'none':'';
     link.hidden = link.disabled = mode.value !== 'url';
     link.required = !link.hidden;
     file.hidden = mode.value !== 'file';
@@ -112,27 +198,27 @@ function setupEditor(onSave) {
       canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height);
       upload = canvas.toDataURL('image/jpeg',.82);
       error.textContent = '';
-    } catch { if(version===fileVersion) error.textContent = 'Không đọc được ảnh nền.'; }
+    } catch { if(version===fileVersion) error.textContent = local('Không đọc được ảnh nền.'); }
     finally {
       URL.revokeObjectURL(objectUrl);
       if(version===fileVersion) { reading = false; showBackground(); }
     }
   };
-  function addRow([key,name,level]) {
+  function addRow([key,name,level,noteText="",question=""]) {
     const row = document.createElement('div');
     row.className = 'row';
-    row.innerHTML = '<img alt=""><select aria-label="Hình trái cây"></select><input aria-label="Đáp án" required maxlength="40"><select aria-label="Độ khó"></select><button type="button" aria-label="Xóa câu">×</button>';
+    row.innerHTML = '<img alt=""><select aria-label="Hình minh họa"></select><input aria-label="Đáp án" required maxlength="40"><select aria-label="Độ khó"></select><button type="button" aria-label="Xóa câu">×</button>';
     const [preview,fruit,answer,difficulty,remove] = row.children;
-    fruitCatalog.forEach(([id,label]) => fruit.add(new Option(label,id)));
-    levels.forEach((label,i) => difficulty.add(new Option(label,i)));
-    fruit.add(new Option('Ảnh từ URL','custom'));
+    fruitCatalog.forEach(([id,label]) => fruit.add(new Option(fruitName(id,label),id)));
+    levels.forEach((label,i) => difficulty.add(new Option(local(label),i)));
+    fruit.add(new Option(local('Ảnh từ URL'),'custom'));
     const url = document.createElement('input');
     url.type = 'url';
     url.className = 'url';
-    url.placeholder = 'https://… (đường dẫn trực tiếp tới ảnh)';
-    url.setAttribute('aria-label','URL hình ảnh');
+    url.placeholder = local('https://… (đường dẫn trực tiếp tới ảnh)');
+    url.setAttribute('aria-label',local('URL hình ảnh'));
     row.append(url);
-    fruit.value = isImageUrl(key) ? 'custom' : key;
+    fruit.value = !key || isImageUrl(key) ? 'custom' : key;
     url.hidden = fruit.value !== 'custom';
     url.disabled = url.hidden;
     url.required = true;
@@ -143,7 +229,7 @@ function setupEditor(onSave) {
     };
     answer.value = name;
     difficulty.value = level;
-    preview.src = url.hidden ? 'assets/'+key+'.jpg' : key;
+    if(key) preview.src = url.hidden ? 'assets/'+key+'.jpg' : key;
     fruit.onchange = () => {
       url.hidden = fruit.value !== 'custom';
       url.disabled = url.hidden;
@@ -155,11 +241,155 @@ function setupEditor(onSave) {
       preview.src = 'assets/'+fruit.value+'.jpg';
       answer.value = fruit.selectedOptions[0].text;
     };
+    const note = document.createElement('textarea');
+    note.className='note';
+    note.rows=1;
+    note.maxLength=1000;
+    note.value=noteText;
+    const promptInput=document.createElement('input');
+    promptInput.className='prompt';
+    promptInput.maxLength=80;
+    promptInput.value=question;
+    const tools=document.createElement('div');
+    tools.className='row-tools';
+    tools.innerHTML='<b></b><button type="button" class="up">↑</button><button type="button" class="down">↓</button>';
+    const [,up,down]=tools.children;
+    up.onclick=()=>{if(row.previousElementSibling) rows.insertBefore(row,row.previousElementSibling);};
+    down.onclick=()=>{if(row.nextElementSibling) rows.insertBefore(row.nextElementSibling,row);};
+    row.append(tools,promptInput,note);
     remove.onclick = () => row.remove();
+    row.refreshLabels = () => {
+      promptInput.placeholder=local('Câu hỏi riêng (để trống dùng câu hỏi chung)');
+      promptInput.setAttribute('aria-label',promptInput.placeholder);
+      note.placeholder=local('Lời dẫn / ghi chú (không hiện khi chơi)');
+      note.setAttribute('aria-label',note.placeholder);
+      up.title=local('Đưa lên');
+      down.title=local('Đưa xuống');
+      const auto = fruit.value !== 'custom' && answer.value === fruit.selectedOptions[0].text;
+      fruitCatalog.forEach(([id,label],i) => fruit.options[i].text = fruitName(id,label));
+      fruit.options[fruitCatalog.length].text = local('Ảnh từ URL');
+      if (auto) answer.value = fruit.selectedOptions[0].text;
+      levels.forEach((label,i) => difficulty.options[i].text = local(label));
+      [fruit,answer,difficulty,remove,url].forEach((field,i) =>
+        field.setAttribute('aria-label',local(['Hình minh họa','Đáp án','Độ khó','Xóa câu','URL hình ảnh'][i])));
+      url.placeholder = local('https://… (đường dẫn trực tiếp tới ảnh)');
+    };
+    row.refreshLabels();
     rows.append(row);
   }
+  function readRows() {
+    return Array.from(rows.children,row=>{
+      const [,fruit,answer,difficulty] = row.children;
+      const key = fruit.value==='custom'?row.querySelector('.url').value.trim():fruit.value;
+      return [key,answer.value.trim(),Number(difficulty.value),row.querySelector('.note').value,row.querySelector('.prompt').value.trim()];
+    });
+  }
+  const form = document.querySelector('#data-form');
+  const report = document.querySelector('#script-report');
+  const picker = document.querySelector('#script-file');
+  const field = key=>document.getElementById(key);
+  function summarize(){
+    const count = rows.childElementCount;
+    const seconds = 3+(field('videoIntro').checked?(welcomeMs+gridMs)/1000:0)+(field('videoCTA').checked?subscribeMs/1000:0)+count*(Number(field('guess').value)+Number(field('reveal').value));
+    field('duration').textContent = count+local(' câu')+' · ≈ '+Math.floor(seconds/60)+':'+String(Math.floor(seconds%60)).padStart(2,'0');
+    Array.from(rows.children).forEach((row,i)=>{
+      row.querySelector('b').textContent='#'+(i+1);
+      row.querySelector('.up').disabled=i===0;
+      row.querySelector('.down').disabled=i===count-1;
+    });
+  }
+  new MutationObserver(summarize).observe(rows,{childList:true});
+  for(const id of ['guess','reveal','language','videoIntro','videoCTA']) field(id).addEventListener('input',summarize);
+  field('export-script').onclick = async()=>{
+    if(!form.reportValidity()) return;
+    const items = readRows();
+    if(!items.length || items.some(([key,a])=>!a || (!fruitCatalog.some(([id])=>id===key)&&!isImageUrl(key)))){
+      report.textContent=local('Kiểm tra lại ảnh và đáp án trước khi xuất.');
+      return;
+    }
+    const meta = Object.fromEntries(episodeFields.map(key=>[key,field(key).value]));
+    meta.quizTitle=title.value.trim() || local(defaults.quizTitle);
+    meta.guess=Number(meta.guess);
+    meta.reveal=Number(meta.reveal);
+    try {
+      const data=await createScriptBook(items,meta).xlsx.writeBuffer();
+      const a=document.createElement('a');
+      a.href=URL.createObjectURL(new Blob([data],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));
+      a.download=meta.quizTitle.replaceAll('{n}',items.length).replace(/[^\p{L}\p{N} _-]/gu,'_')+'-'+meta.language+'.xlsx';
+      a.click();
+      setTimeout(()=>URL.revokeObjectURL(a.href),30000);
+      report.textContent='';
+    } catch {report.textContent=local('Không thể xuất Excel.');}
+  };
+  let revision=0;
+  editor.addEventListener('close',()=>{revision++;report.textContent='';});
+  field('import-script').onclick=()=>picker.click();
+  picker.onchange=async()=>{
+    const source=picker.files[0];
+    if(!source) return;
+    picker.value='';
+    const request=++revision;
+    report.textContent=local('Đang đọc Excel…');
+    try{
+      const {items,options}=await readScript(source,local);
+      if(request!==revision || !editor.open) return;
+      report.textContent='';
+      if(!window.confirm(source.name+' · '+items.length+local(' câu')+'\n'+local('Thay bản nháp bằng kịch bản này? Bấm Lưu để áp dụng.'))) return;
+      rows.replaceChildren();
+      if(options.language){
+        language.value=options.language;
+        language.onchange();
+        for(const key of episodeFields) field(key).value=options[key];
+      }
+      items.forEach(addRow);
+      error.textContent='';
+      report.textContent=local('Đã nhập bản nháp. Bấm Lưu để áp dụng.');
+    }catch(err){
+      if(request===revision) report.textContent=err.name==='ScriptError'?err.message:local('Không đọc được tệp .xlsx. Hãy dùng mẫu đã xuất.');
+    }
+  };
+  const logoFile=field('logo-file');
+  let logoRevision=0, logoLoading=false;
+  function setLogo(data){
+    ++logoRevision;
+    logoLoading=false;
+    logoFile.value='';
+    field('channelLogo').value=data;
+    const preview=field('logo-preview');
+    preview.hidden=!data;
+    if(data) preview.src=data;
+    else preview.removeAttribute('src');
+    field('remove-logo').hidden=!data;
+  }
+  field('remove-logo').onclick=()=>setLogo('');
+  logoFile.onchange=async()=>{
+    const file=logoFile.files[0];
+    if(!file) return;
+    const revision=++logoRevision;
+    const url=URL.createObjectURL(file);
+    logoLoading=true;
+    error.textContent='';
+    try{
+      const img=new Image();
+      img.src=url;
+      await img.decode();
+      if(revision!==logoRevision) return;
+      const canvas=document.createElement('canvas');
+      const ratio=Math.min(1,320/Math.max(img.naturalWidth,img.naturalHeight));
+      canvas.width=Math.max(1,Math.round(img.naturalWidth*ratio));
+      canvas.height=Math.max(1,Math.round(img.naturalHeight*ratio));
+      canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height);
+      setLogo(canvas.toDataURL('image/png'));
+    }catch{
+      if(revision===logoRevision) error.textContent=local('Không đọc được logo.');
+    }finally{
+      URL.revokeObjectURL(url);
+      if(revision===logoRevision) logoLoading=false;
+    }
+  };
   settings.disabled = false;
   settings.onclick = () => {
+    setLogo(preferences.channelLogo);
     for (const [key,value] of Object.entries(preferences)) {
       const field = document.getElementById(key);
       if (field.type === 'checkbox') field.checked = value;
@@ -170,31 +400,50 @@ function setupEditor(onSave) {
     upload = backgroundImage.startsWith('data:') ? backgroundImage : '';
     link.value = isImageUrl(backgroundImage) ? backgroundImage : '';
     file.value = '';
-    mode.value = upload ? 'file' : link.value ? 'url' : 'color';
+    mode.value = upload ? 'file' : link.value ? 'url' : comicMode ? 'comic' : 'color';
     showBackground();
     rows.replaceChildren();
+    editorLabels(language.value);
     rounds.forEach(addRow);
     error.textContent = '';
     editor.showModal();
+    pauseAudio();
+  };
+  document.querySelector('#add-url').onclick = () => {
+    addRow(['','',0]);
+    rows.lastElementChild.querySelector('.url').focus();
   };
   document.querySelector('#add').onclick = () => {
-    addRow(defaultRounds[0]);
+    addRow([fruitCatalog[0][0],fruitName(...fruitCatalog[0]),0]);
     rows.lastElementChild.querySelector('select').focus();
+  };
+  document.querySelector('#restore-defaults').onclick = () => {
+    if (!window.confirm(local('Khôi phục cài đặt gốc? Bộ câu hỏi tùy chỉnh, ảnh nền và mọi thay đổi chưa lưu sẽ bị xóa.'))) return;
+    try {
+      localStorage.removeItem(storageKey);
+    } catch {
+      error.textContent = local('Không thể khôi phục. Hãy kiểm tra quyền lưu trữ của trình duyệt.');
+      return;
+    }
+    ++fileVersion;
+    comicMode = true;
+    backgroundImage = '';
+    rounds = defaultRounds;
+    readOptions(defaults);
+    editor.close();
+    onSave();
   };
   document.querySelector('#cancel').onclick = () => editor.close();
   document.querySelector('#data-form').onsubmit = event => {
     event.preventDefault();
-    const next = Array.from(rows.children, row => {
-      const [,fruit,answer,difficulty] = row.children;
-      const source = fruit.value === 'custom' ? row.querySelector('.url').value.trim() : fruit.value;
-      return [source,answer.value.trim(),Number(difficulty.value)];
-    });
+    if(logoLoading){error.textContent=local('Đang đọc logo…');return;}
+    const next = readRows();
     if (!next.length || next.some(([,answer]) => !answer)) {
-      error.textContent = 'Cần ít nhất một câu hỏi và mỗi câu phải có đáp án.';
+      error.textContent = local('Cần ít nhất một câu hỏi và mỗi câu phải có đáp án.');
       return;
     }
     if (next.some(([key]) => !fruitCatalog.some(([id]) => key === id) && !isImageUrl(key))) {
-      error.textContent = 'URL hình ảnh phải bắt đầu bằng http:// hoặc https://.';
+      error.textContent = local('URL hình ảnh phải bắt đầu bằng http:// hoặc https://.');
       return;
     }
     const options = {};
@@ -205,18 +454,19 @@ function setupEditor(onSave) {
     }
     const source = mode.value === 'url' ? link.value.trim() : mode.value === 'file' ? upload : '';
     if (mode.value === 'file' && (reading || !upload)) {
-      error.textContent = reading ? 'Đang đọc ảnh nền…' : 'Hãy chọn ảnh nền trên máy.';
+      error.textContent = reading ? local('Đang đọc ảnh nền…') : local('Hãy chọn ảnh nền trên máy.');
       return;
     }
     if (mode.value === 'url' && !isImageUrl(source)) {
-      error.textContent = 'Hãy nhập URL ảnh nền http:// hoặc https://.';
+      error.textContent = local('Hãy nhập URL ảnh nền http:// hoặc https://.');
       return;
     }
-    try { localStorage.setItem(storageKey,JSON.stringify({rounds:next,options,backgroundImage:source})); }
+    try { localStorage.setItem(storageKey,JSON.stringify({rounds:next,options,comicMode:mode.value==='comic',backgroundImage:source})); }
     catch {
-      error.textContent = 'Trình duyệt không cho lưu dữ liệu. Hãy kiểm tra quyền lưu trữ.';
+      error.textContent = local('Trình duyệt không cho lưu dữ liệu. Hãy kiểm tra quyền lưu trữ.');
       return;
     }
+    comicMode = mode.value==='comic';
     backgroundImage = source;
     readOptions(options);
     rounds = next;
@@ -231,37 +481,134 @@ function displayTitle() {
 
 const cover = document.querySelector('#cover');
 const coverTitle = document.querySelector('#cover-title');
-function fitCoverTitle() {
-  if (cover.hidden || !coverTitle.offsetWidth) return;
-  const scale = Math.min(1,coverTitle.parentElement.clientWidth*.95/coverTitle.offsetWidth);
-  coverTitle.style.transform = 'scale('+scale+')';
+
+const main = document.querySelector('main');
+const screenButton = document.querySelector('#screen');
+let hideControls;
+function showControls(){
+  clearTimeout(hideControls);
+  main.classList.remove('clean');
+  if(document.fullscreenElement) hideControls=setTimeout(()=>main.classList.add('clean'),2000);
+}
+screenButton.onclick=async()=>{
+  try {
+    if(document.fullscreenElement) await document.exitFullscreen();
+    else await document.documentElement.requestFullscreen();
+  } catch { document.querySelector('#hint').textContent=t('Trình duyệt không hỗ trợ toàn màn hình.'); }
+};
+document.addEventListener('fullscreenchange',()=>{
+  screenButton.textContent=document.fullscreenElement?t('Thoát toàn màn hình'):t('⛶ Toàn màn hình');
+  showControls();
+});
+document.addEventListener('pointermove',e=>{
+  if(document.fullscreenElement && e.clientY>main.getBoundingClientRect().bottom-100) showControls();
+});
+main.addEventListener('pointerdown',showControls);
+document.addEventListener('keydown',e=>{
+  if(editor.open || e.repeat || e.altKey || e.ctrlKey || e.metaKey) return;
+  if(e.code==='Tab') showControls();
+  if(e.code==='Space' && document.fullscreenElement){
+    e.preventDefault();
+    (pauseButton.hidden?restartButton:pauseButton).click();
+    main.classList.add('clean');
+  }
+});
+function hasLogo(){
+  return preferences.brandEnabled && !!preferences.channelLogo;
+}
+function renderBrand(){
+  for(const pair of document.querySelectorAll('.brand-pair')){
+    const [logo,name]=pair.children;
+    logo.hidden=!hasLogo();
+    if(hasLogo()) logo.src=preferences.channelLogo;
+    else logo.removeAttribute('src');
+    name.textContent=preferences.brandEnabled?preferences.channelName.trim():'';
+    name.style.opacity=preferences.brandOpacity/100;
+    name.style.fontSize='2.15cqw';
+    if(name.offsetWidth){
+      const available=pair.clientWidth*(hasLogo()?.86:1);
+      name.style.fontSize=2.15*Math.min(1,available/name.offsetWidth)+'cqw';
+    }
+  }
+}
+function fitCoverTitle(){
+  if(cover.hidden || !coverTitle.offsetWidth) return;
+  const scale=Math.min(1,coverTitle.parentElement.clientWidth*.94/coverTitle.offsetWidth);
+  coverTitle.style.transform='scale('+scale+')';
 }
 new ResizeObserver(fitCoverTitle).observe(cover);
-
-function showCover() {
-  cover.hidden = false;
+function showCover(){
+  cover.hidden=false;
+  cover.classList.toggle('comic',comicMode);
+  cover.classList.toggle('moving',preferences.motion);
   coverTitle.replaceChildren();
-  for (const part of displayTitle().split(/(\d+)/)) {
-    const node = document.createElement(/^\d+$/.test(part) ? 'strong' : 'span');
-    node.textContent = part;
-    coverTitle.append(node);
+  for(const part of displayTitle().split(/(\d+)/)){
+    const span=document.createElement(/^\d+$/.test(part)?'strong':'span');
+    span.textContent=part;
+    coverTitle.append(span);
   }
-  const colors = ['#ff71bb','#81ef00','#ffbf00','#b949ff','#beff00',
-    '#ffab18','#fd679f','#03dffe','#fe579a','#fff100'];
-  const grid = document.querySelector('#cover-grid');
+  const grid=document.querySelector('#cover-grid');
+  const rims=['#ff79bb','#b2f349','#ffda35','#b593ff','#ff9651'];
   grid.replaceChildren();
-  for (let i=0;i<10;i++) {
-    const [key,name] = rounds[i % rounds.length];
-    const tile = document.createElement('div');
-    tile.className = 'fruit-tile';
-    tile.style.setProperty('--tile',colors[i]);
-    const photo = new Image();
-    photo.alt = name;
-    photo.src = isImageUrl(key) ? key : 'assets/'+key+'.jpg';
-    tile.append(photo);
+  for(let i=0;i<10;i++){
+    const [key,name]=rounds[i%rounds.length];
+    const tile=document.createElement('div');
+    tile.className='fruit-tile';
+    tile.style.setProperty('--delay',(-i*.48)+'s');
+    tile.style.setProperty('--rim',rims[(i+Math.floor(i/5)*2)%5]);
+    const img=new Image();
+    img.alt=name;
+    img.src=isImageUrl(key)?key:'assets/'+key+'.jpg';
+    tile.append(img);
     grid.append(tile);
   }
   fitCoverTitle();
+}
+
+const videoCard=document.querySelector('#video-card');
+const stack=videoCard.querySelector('.video-stack');
+const emblem=stack.querySelector('.video-emblem');
+const action=stack.querySelector('.video-action');
+const slideMs=650, gridMs=3900, welcomeMs=2350, subscribeMs=4200;
+function showVideoCard(kind){
+  const channel=preferences.brandEnabled ? preferences.channelName.trim() : '';
+  const welcome=kind==='welcome', end=kind==='end';
+  videoCard.hidden=false;
+  videoCard.dataset.kind=kind;
+  stack.style.transform=emblem.style.transform=action.style.transform='';
+  const heading=stack.querySelector('.video-heading');
+  const name=stack.querySelector('.video-name');
+  const detail=stack.querySelector('.video-detail');
+  heading.textContent=welcome ? (channel?t('Chào mừng bé trở lại với'):t('Chào mừng bé trở lại!')) :
+    end?t('Chọn thử thách tiếp theo nhé!'):t('Trước khi bắt đầu…');
+  name.textContent=end?'':channel;
+  name.style.fontSize='6cqw';
+  if(name.offsetWidth>stack.clientWidth) name.style.fontSize=6*stack.clientWidth/name.offsetWidth+'cqw';
+  detail.textContent=welcome?'':end?t('Nhớ thích video và đăng ký kênh nhé!'):t('Đăng ký kênh để khám phá thêm nhiều câu đố vui!');
+  emblem.replaceChildren();
+  if(welcome||end){
+    if(hasLogo()){
+      const img=new Image();
+      img.src=preferences.channelLogo;
+      img.alt='';
+      emblem.append(img);
+    }else emblem.textContent='★';
+  }
+  action.hidden=welcome;
+  action.style.display=welcome?'none':'flex';
+  action.querySelector('span').textContent=end?t('Thích & Đăng ký'):t('Đăng ký');
+  statusText.textContent=[heading.textContent,name.textContent,detail.textContent].join(' ');
+}
+
+function animateVideoCard(ms){
+  if(!preferences.motion) return;
+  const ease=Phaser.Math.Easing.Back.Out(Math.min(1,ms/450));
+  stack.style.transform='scale('+(.88+.12*ease)+')';
+  emblem.style.transform='translateY('+Math.sin(ms/370)*.45+'cqw)';
+  const tap=Math.max(0,Math.min(1,(ms-1400)/360));
+  const bounce=Math.sin(tap*Math.PI);
+  action.style.transform='scale('+(1-.1*bounce+.035*Math.sin(ms/245))+')';
+  action.querySelector('svg').style.transform='rotate('+(Math.sin(ms/73)*bounce*35)+'deg)';
 }
 
 class FruitQuiz extends Phaser.Scene {
@@ -277,41 +624,56 @@ class FruitQuiz extends Phaser.Scene {
   create() {
     this.paintBackdrop();
     this.layer = this.add.container();
+    editor.addEventListener('close', () => { if (!this.paused) resumeAudio(); });
     setupEditor(() => { this.paintBackdrop(); this.ready(); });
-    restartButton.onclick = () => this.play();
+    restartButton.onclick = () => this.phase === 'ready' ? this.play() : this.ready();
     pauseButton.onclick = () => {
       this.paused = !this.paused;
-      document.querySelector('#hint').textContent = this.paused ? 'Đã tạm dừng' :
-        this.phase === 'answer' ? 'Đây là đáp án!' : 'Nhìn hình và nói đáp án nhé!';
-      pauseButton.textContent = this.paused ? 'Tiếp tục' : 'Tạm dừng';
+      cover.classList.toggle('frozen',this.paused);
+      if (this.paused) pauseAudio(); else resumeAudio();
+      document.querySelector('#hint').textContent = this.paused ? t('Đã tạm dừng') :
+        this.phase === 'countdown' ? t('Sẵn sàng nào!') :
+        this.phase === 'answer' ? t('Đây là đáp án!') : t('Nhìn hình và nói đáp án nhé!');
+      pauseButton.textContent = this.paused ? t('Tiếp tục') : t('Tạm dừng');
     };
     this.ready();
   }
 
   ready(message = displayTitle()) {
+    stopAudio();
+    applyLanguage();
+    renderBrand();
     document.title = displayTitle();
-    if (message === displayTitle()) showCover();
-    else cover.hidden = true;
-    document.querySelector('#stage').setAttribute('aria-label',preferences.quizTitle);
+    videoCard.style.transform=cover.style.transform='';
+    cover.classList.remove('frozen');
+    tracks.next.playbackRate=1;
+    cover.hidden=videoCard.hidden=true;
+    if(message===displayTitle()){
+      if(preferences.videoIntro) showVideoCard('welcome');
+      else showCover();
+    }
+    document.querySelector('#stage').setAttribute('aria-label',displayTitle());
     this.phase = 'ready';
+    this.paused = false;
+    this.confetti.clear();
     this.layer.removeAll(true);
-    this.layer.add(this.fitTitle(this.label(640,345,message,46)));
+    if(cover.hidden && videoCard.hidden) this.layer.add(this.fitTitle(this.label(640,345,message,46)));
     pauseButton.disabled = true;
-    pauseButton.textContent = 'Tạm dừng';
+    pauseButton.textContent = t('Tạm dừng');
     restartButton.disabled = false;
-    restartButton.textContent = '▶ Bắt đầu';
+    restartButton.textContent = t('▶ Bắt đầu');
     restartButton.hidden = false;
     pauseButton.hidden = true;
-    document.querySelector('#hint').textContent = message === displayTitle() ? 'Nhìn hình và nói tên quả nhé!' : message;
+    document.querySelector('#hint').textContent = message === displayTitle() ? t('Nhìn hình và nói đáp án nhé!') : message;
     statusText.textContent = message;
   }
 
   async play() {
-    enableAudio();
-    this.ready('Đang tải hình…');
+    stopAudio();
+    main.classList.add('clean');
+    this.layer.removeAll(true);
     this.phase = 'loading';
-    this.beat = 0;
-    this.beatDelay = 0;
+
     const settings = document.querySelector('#settings');
     settings.disabled = true;
     restartButton.disabled = true;
@@ -330,20 +692,97 @@ class FruitQuiz extends Phaser.Scene {
         } finally { clearTimeout(timeout); }
         this.textures.addImage(key,photo);
       }
-      restartButton.textContent = 'Chơi lại';
-      this.begin(0);
+      restartButton.textContent = t('Chơi lại');
+      cover.hidden=true;
+      this.startVideo();
     } catch {
-      this.ready('Không tải được ảnh câu '+current+'. Hãy kiểm tra cài đặt.');
+      this.ready(t('Không tải được ảnh câu {n}. Hãy kiểm tra cài đặt.').replace('{n}',current));
     } finally {
       restartButton.disabled = false;
       settings.disabled = false;
     }
   }
 
+  createComicBackground(){
+    // Rasterize each layer once. Only transforms change during playback.
+    const layer=(key,size,depth,paint)=>{
+      const texture=this.textures.createCanvas(key,size,size);
+      const ctx=texture.context;
+      ctx.translate(size/2,size/2);
+      paint(ctx);
+      texture.refresh();
+      return this.add.image(640,360,key).setDepth(depth);
+    };
+    const base=layer('comic-base',1280,-.95,ctx=>{
+      const gradient=ctx.createLinearGradient(-640,-360,640,360);
+      gradient.addColorStop(0,'#54b8ff');
+      gradient.addColorStop(.55,'#008aff');
+      gradient.addColorStop(1,'#0067ef');
+      ctx.fillStyle=gradient;
+      ctx.fillRect(-640,-360,1280,720);
+      ctx.fillStyle='rgba(161,231,255,.12)';
+      for(let x=-640;x<=640;x+=16)for(let y=-360;y<=360;y+=16){
+        const r=(Math.hypot(x,y)-470)/60;
+        if(r<=0) continue;
+        ctx.beginPath();
+        ctx.arc(x,y+(x%32?8:0),r,0,Math.PI*2);
+        ctx.fill();
+      }
+    });
+    const rays=layer('comic-rays',1500,-.9,ctx=>{
+      function wedge(angle,width,start,color){
+        ctx.save();
+        ctx.rotate(angle);
+        ctx.fillStyle=color;
+        ctx.beginPath();
+        ctx.moveTo(start,0);
+        ctx.lineTo(750,-width);
+        ctx.lineTo(750,width);
+        ctx.fill();
+        ctx.restore();
+      }
+      for(let i=0;i<24;i++){
+        const a=i*Math.PI/12+.035*Math.sin(i*5);
+        wedge(a,36+(i*19)%42,0,i%3?'#80e0ff38':'#0050cf26');
+        if(i%3===0) wedge(a+.085,12,80,'#95eaff42');
+        if(i%4!==1) wedge(a-.062,8+i%6,175+i*47%220,'#004abb66');
+        if(i%5===2) wedge(a-.1,5,240,'#003faa55');
+      }
+    });
+    const dots=layer('comic-dots',900,-.85,ctx=>{
+      const halo=ctx.createRadialGradient(0,0,0,0,0,440);
+      halo.addColorStop(0,'#adf0ff91');
+      halo.addColorStop(1,'#82edff00');
+      ctx.fillStyle=halo;
+      ctx.fillRect(-450,-450,900,900);
+      ctx.fillStyle='rgba(184,243,255,.48)';
+      ctx.beginPath();
+      for(let i=-32;i<=32;i++) for(let j=-32;j<=32;j++){
+        const x=i*14,y=j*14+(i%2)*7;
+        const r=10*(1-Math.hypot(x,y)/420);
+        if(r<=0) continue;
+        ctx.moveTo(x+r,y);
+        ctx.arc(x,y,r,0,Math.PI*2);
+      }
+      ctx.fill();
+    });
+    return {base,rays,dots};
+  }
+
   paintBackdrop() {
+    this.sky ??= this.add.graphics().setDepth(-.25);
+    this.confetti ??= this.add.graphics().setDepth(1);
+    this.sky.clear();
     this.backdrop ??= this.add.graphics().setDepth(-1);
     const g = this.backdrop.clear();
     this.setBackdropImage(backgroundImage);
+    if(comicMode) this.comic ??= this.createComicBackground();
+    if(this.comic){
+      this.comic.base.setVisible(comicMode);
+      this.comic.rays.setVisible(comicMode).setRotation(0);
+      this.comic.dots.setVisible(comicMode && preferences.pattern).setScale(1);
+    }
+    if(comicMode) return;
     const top = Phaser.Display.Color.HexStringToColor(preferences.background);
     const bottom = {r:Math.round(top.r*.78),g:Math.round(top.g*.78),b:Math.round(top.b*.85)};
     for (let y=0; y<720; y+=4) {
@@ -351,16 +790,13 @@ class FruitQuiz extends Phaser.Scene {
         top,bottom,720,y);
       g.fillStyle(Phaser.Display.Color.GetColor(c.r,c.g,c.b)).fillRect(0,y,1280,4);
     }
-    if (!preferences.pattern) return;
-    // Repeated citrus cross-sections, deliberately quieter than the photo.
+    if (!preferences.pattern || preferences.motion) return;
+    // Neutral pattern for mixed topics.
     g.lineStyle(4,0xffffff,.13);
     for(let row=0;row<6;row++) for(let col=-1;col<9;col++) {
       const x=col*175+(row%2)*85, y=row*153+24;
-      g.strokeCircle(x,y,32).strokeCircle(x,y,26);
-      for(let i=0;i<8;i++){
-        const a=i*Math.PI/4+.18;
-        g.lineBetween(x+6*Math.cos(a),y+6*Math.sin(a),x+24*Math.cos(a),y+24*Math.sin(a));
-      }
+      g.strokeCircle(x,y,18);
+      g.lineBetween(x+58,y+52,x+82,y+52).lineBetween(x+70,y+40,x+70,y+64);
     }
   }
 
@@ -374,109 +810,361 @@ class FruitQuiz extends Phaser.Scene {
     img.src = source;
     try { await img.decode(); }
     catch {
-      if (revision === this.bgRevision) statusText.textContent = 'Không tải được ảnh nền; đang dùng màu nền.';
+      if (revision === this.bgRevision) statusText.textContent = t('Không tải được ảnh nền; đang dùng màu nền.');
       return;
     }
     if (revision !== this.bgRevision) return;
     this.textures.addImage('quiz-background',img);
+    this.bgScale=Math.max(1280/img.width,720/img.height);
     this.bgPhoto = this.add.image(640,360,'quiz-background').setDepth(-.5)
-      .setScale(Math.max(1280/img.width,720/img.height));
+      .setScale(this.bgScale);
+  }
+
+  startVideo(){
+    this.elapsed=0;
+    this.paused=false;
+    pauseButton.hidden=false;
+    pauseButton.disabled=false;
+    cover.classList.remove('frozen');
+    if(!preferences.videoIntro){
+      if(preferences.videoCTA) this.subscribeScene();
+      else this.startCountdown();
+      return;
+    }
+    this.phase='welcome';
+    showVideoCard('welcome');
+    animateVideoCard(0);
+    cue('intro');
+  }
+
+  subscribeScene(){
+    cover.hidden=true;
+    this.phase='subscribe';
+    this.elapsed=0;
+    this.rang=false;
+    showVideoCard('subscribe');
+    animateVideoCard(0);
+  }
+
+  updateVideo(delta){
+    if(this.paused || editor.open) return;
+    if(preferences.motion) this.animateBackdrop(delta);
+    this.elapsed+=delta;
+    const ms=this.elapsed;
+    if(this.phase==='welcome'){
+      animateVideoCard(ms);
+      if(ms<welcomeMs) return;
+      this.phase='grid';
+      this.elapsed=0;
+      this.visibleTiles=0;
+      showCover();
+      this.tiles=Array.from(document.querySelectorAll('.fruit-tile'));
+      this.tiles.forEach(tile=>tile.style.opacity='0');
+      cover.style.transform='translateX(100%)';
+      statusText.textContent=displayTitle();
+      return;
+    }
+    if(this.phase==='grid'){
+      const p=preferences.motion?Phaser.Math.Easing.Cubic.InOut(Math.min(1,ms/slideMs)):1;
+      videoCard.style.transform='translateX('+(-100*p)+'%)';
+      cover.style.transform='translateX('+(100-100*p)+'%)';
+      if(p===1) videoCard.hidden=true;
+      for(let i=0;i<this.tiles.length;i++){
+        const age=ms-slideMs-i*215;
+        if(age<0) break;
+        const tile=this.tiles[i];
+        if(i>=this.visibleTiles){
+          this.visibleTiles=i+1;
+          tile.style.opacity='1';
+          tracks.next.playbackRate=1.05+i*.065;
+          cue('next');
+        }
+        if(preferences.motion && tile.style.transform!=='none'){
+          const pop=Phaser.Math.Easing.Back.Out(Math.min(1,age/355));
+          tile.style.transform=age>=355?'none':'scale('+(.25+.75*pop)+')';
+        }
+      }
+      if(ms>=gridMs){
+        tracks.next.playbackRate=1;
+        videoCard.style.transform=cover.style.transform='';
+        if(preferences.videoCTA) this.subscribeScene();
+        else this.startCountdown();
+      }
+      return;
+    }
+    animateVideoCard(ms);
+    if(ms>=1510 && !this.rang){this.rang=true;cue('reveal');}
+    if(ms>=subscribeMs) this.startCountdown();
+  }
+
+  startCountdown() {
+    videoCard.hidden=cover.hidden=true;
+    this.phase='countdown';
+    this.paused=false;
+    this.elapsed=0;
+    pauseButton.hidden=false;
+    pauseButton.disabled=false;
+    const message=t('Sẵn sàng nào!');
+    document.querySelector('#hint').textContent=message;
+    this.layer.add(this.label(640,137,message,72).setStroke('#073878',12));
+    this.countLabel=this.label(640,397,'3',268,'#ffec62').setStroke('#073878',22)
+      .setShadow(0,12,'#064779',0,true,true);
+    this.layer.add(this.countLabel);
+    this.showCount(3);
+  }
+
+  showCount(number) {
+    this.countLabel.setText(String(number)).setScale(preferences.motion?.78:1);
+    statusText.textContent=t('Sẵn sàng nào!')+' '+number;
+    cue('next');
   }
 
   begin(index) {
     this.layer.removeAll(true);
     this.index=index;
     this.phase='guess';
+    this.confetti.clear();
+    cue(index ? 'next' : 'intro');
     this.elapsed=0;
     this.paused=false;
-    restartButton.hidden = true;
     pauseButton.hidden = false;
-    document.querySelector('#hint').textContent = 'Nhìn hình và nói đáp án nhé!';
+    document.querySelector('#hint').textContent = t('Nhìn hình và nói đáp án nhé!');
     pauseButton.disabled=false;
-    pauseButton.textContent='Tạm dừng';
+    pauseButton.textContent=t('Tạm dừng');
     const [key]=rounds[index];
     const difficulty=rounds[index][2];
     const g=this.add.graphics();
     this.layer.add(g);
-    g.fillStyle(0x007f78,.48).fillCircle(77,77,47);
-    g.fillStyle(0xff3483).fillCircle(77,70,47);
-    this.layer.add(this.label(77,67,String(index+1),49));
-    levels.forEach((level,i)=>{
-      const y=160+42*i;
-      if(i===difficulty) g.fillStyle(0xd8ff54).fillRoundedRect(-20,y-18,174,36,18);
-      const label=this.label(24,y,level,22,i===difficulty?'#005e58':'#e0fffa').setOrigin(0,.5);
-      this.layer.add(label);
-    });
-    this.title=this.fitTitle(this.label(640,71,displayTitle(),68)).setShadow(0,5,'#008d85',0,true,true);
+    const x=48, width=216;
+    for(const [left,w,color] of [[x,width,0x073878],[1016,216,0xffeb65]]){
+      g.fillStyle(0x002448,.32).fillRoundedRect(left,44,w,66,33);
+      g.fillStyle(color).fillRoundedRect(left,37,w,66,33);
+    }
+    const number=this.label(x+width/2,69,t('Câu ')+(index+1)+' / '+rounds.length,30);
+    number.setScale(Math.min(1,(width-22)/number.width)).setShadow(0,3,'#001735',2,true,true);
+    this.layer.add(number);
+    this.layer.add(this.label(1124,69,t(levels[difficulty]),30,'#073878').setShadow(0,2,'#c49635',1,true,true));
+    const question=rounds[index][4] || preferences.prompt;
+    this.title=this.label(640,67,question,58).setStroke('#073878',9);
+    this.title.setWordWrapWidth(680,true);
+    this.title.setScale(Math.min(1,700/this.title.width,108/this.title.height));
     this.layer.add(this.title);
     const paper=this.add.graphics();
-    paper.fillStyle(0x007b76,.55).fillRoundedRect(-331,-192,662,407,40);
-    paper.fillStyle(0xffffff).fillRoundedRect(-331,-201,662,407,40);
+    paper.fillStyle(0x073878,.35).fillRoundedRect(-370,-211,740,444,44);
+    paper.fillStyle(0xffffff).fillRoundedRect(-370,-222,740,444,44);
     const photo=this.add.image(0,0,key);
-    photo.setScale(Math.min(605/photo.width,381/photo.height));
-    this.card=this.add.container(640,357,[paper,photo]).setAngle(-1.4);
+    photo.setScale(Math.min(680/photo.width,414/photo.height));
+    this.card=this.add.container(640,352,[paper,photo]);
     this.layer.add(this.card);
+    this.photo=photo;
+    this.photoScale=photo.scaleX;
+    if(preferences.motion) this.animateRound();
+    // Keep the time cue below the photo, with a single moving marker.
     this.timer=this.add.graphics();
     this.layer.add(this.timer);
-    this.timer.fillStyle(0x007b76,.6).fillRoundedRect(265,615,750,63,31);
-    this.timer.fillStyle(0xffffff).fillRoundedRect(265,608,750,63,31);
-    this.timer.fillStyle(0xe4ebe9).fillRoundedRect(273,616,734,47,23);
-    // Crop a fixed capsule instead of shrinking its corner radius near zero.
-    if (!this.textures.exists('timer-fill')) {
-      const shape = this.make.graphics({x:0,y:0},false);
-      shape.fillStyle(0x56da25).fillRoundedRect(0,0,734,47,23);
-      shape.generateTexture('timer-fill',734,47);
-      shape.destroy();
+    this.drawTimer(1);
+    statusText.textContent=t('Câu ')+(index+1)+t(' trên ')+rounds.length+'. '+question+' — '+preferences.guess+t(' giây.');
+  }
+
+  drawTimer(fraction) {
+    const g=this.timer.clear();
+    const t=preferences.motion ? this.elapsed/1000 : 0;
+    const left=300, right=980, y=640;
+    const x=right-(right-left)*fraction;
+    const navy=0x103777;
+    // Shadow, white enamel rim and recessed track.
+    g.fillStyle(0x062660,.46).fillRoundedRect(269,y-24,742,62,31);
+    g.fillStyle(navy).fillRoundedRect(269,y-31,742,62,31);
+    g.fillStyle(0xffffff).fillRoundedRect(273,y-27,734,54,27);
+    g.fillStyle(0xc4d9ef).fillRoundedRect(280,y-20,720,40,20);
+    g.fillStyle(0xe5f2fc).fillRoundedRect(280,y-15,720,35,17);
+    // The colored section ahead of the star is the time remaining.
+    const warm=Math.min(1,(1-fraction)*1.35);
+    const color=Phaser.Display.Color.GetColor(Math.round(90+165*warm),Math.round(225-75*warm*warm),61);
+    g.fillStyle(color).fillRoundedRect(x-18,y-18,right-x+36,36,18);
+    g.fillStyle(0xffffff,.36).fillRoundedRect(x-8,y-14,right-x+16,9,4);
+    for(let i=1;i<8;i++){
+      const cx=left+i*85;
+      if(Math.abs(cx-x)<43) continue;
+      if(cx>x){
+        g.fillStyle(0xffffff,.92).fillCircle(cx,y,5);
+      }else{
+        g.lineStyle(3,0x689ecb).beginPath().moveTo(cx-6,y).lineTo(cx-2,y+4).lineTo(cx+6,y-5).strokePath();
+      }
     }
-    this.fill=this.add.image(273,616,'timer-fill').setOrigin(0);
-    this.layer.add(this.fill);
-    this.lastSecond = null;
-    statusText.textContent='Câu '+(index+1)+' trên '+rounds.length+'. '+displayTitle()+' — '+preferences.guess+' giây.';
+    // Checkered finish flag.
+    g.fillStyle(navy).fillCircle(right,y,23);
+    g.fillStyle(0xffffff).fillCircle(right,y,20);
+    g.fillStyle(navy).fillRect(right-10,y-11,3,23);
+    for(let i=0;i<4;i++) for(let j=0;j<3;j++){
+      if((i+j)%2===0) g.fillRect(right-7+i*5,y-10+j*5,5,5);
+    }
+    const cy=y-3-3*Math.sin(t*5);
+    for(let i=0;i<3;i++){
+      const p=(t*1.3+i/3)%1;
+      const sx=x-32-p*46, sy=cy+(i%2?1:-1)*(16+15*p);
+      if(sx<left-18) continue;
+      const r=6*Math.sin(p*Math.PI);
+      g.fillStyle(0xffffff,.95).fillEllipse(sx,sy,r*2,r*.65).fillEllipse(sx,sy,r*.65,r*2.6);
+    }
+    // Rounded star with a face. Keep the eyes upright as the tips rock.
+    const star=(radius,offset,color,stroke)=>{
+      const points=Array.from({length:10},(_,i)=>{
+        const angle=i*Math.PI/5-Math.PI/2+.09*Math.sin(t*3);
+        const r=radius*(i%2?.63:1);
+        return {x:x+r*Math.cos(angle),y:cy+offset+r*Math.sin(angle)};
+      });
+      g.fillStyle(color).fillPoints(points,true);
+      g.lineStyle(stroke,color).strokePoints(points,true,true);
+      for(const p of points) g.fillCircle(p.x,p.y,stroke/2);
+    };
+    star(35,3,navy,11);
+    star(35,0,0xffffff,9);
+    star(33,0,0xff9825,6);
+    star(31,-2,0xffe44c,5);
+    for(const side of [-1,1]){
+      g.fillStyle(0xff8870).fillEllipse(x+side*15,cy+5,8,5);
+      g.fillStyle(0x482554).fillEllipse(x+side*9,cy-3,5,8);
+    }
+    g.lineStyle(3,0x482554).beginPath().arc(x,cy+3,6,.25,Math.PI-.25).strokePath();
+  }
+
+  animateBackdrop(dt) {
+    this.skyTime=(this.skyTime || 0)+dt/1000;
+    const t=this.skyTime;
+    if(comicMode){
+      this.comic.rays.setRotation(t*.045);
+      this.comic.dots.setScale(1+.075*Math.sin(t*1.55));
+      return;
+    }
+    const g=this.sky.clear();
+    if(this.bgPhoto){
+      this.bgPhoto.setScale(this.bgScale*(1.035+.025*Math.sin(t*.36)));
+    }
+    if(!preferences.pattern) return;
+    // Two layers of bubbles rise at different speeds along the sides.
+    for(let i=0;i<26;i++){
+      const near=i%3===0;
+      const r=near?24+i%13:8+i%10;
+      const y=780-((i*287+t*(near?42:23))%840);
+      const offset=34+(i*71)%208+17*Math.sin(t*.95+i);
+      const x=i%2?offset:1280-offset;
+      if(i%4===1){
+        const size=10+4*Math.sin(t*2+i);
+        g.fillStyle(0xfff6ae,.69);
+        for(const sign of [-1,1]){
+          g.fillTriangle(x-size,y,x+size,y,x,y+sign*size*.20);
+          g.fillTriangle(x,y-size*1.4,x,y+size*1.4,x+sign*size*.23,y);
+        }
+      }else{
+        g.fillStyle(0xffffff,near?.12:.07).fillCircle(x,y,r);
+        g.lineStyle(2,0xffffff,.31).strokeCircle(x,y,r);
+        g.fillStyle(0xffffff,.6).fillCircle(x-r*.36,y-r*.45,r*.15);
+      }
+    }
+  }
+
+  celebrate(seconds) {
+    const g=this.confetti.clear();
+    if(seconds>1.7) return;
+    const colors=[0xffda45,0xff6999,0x98ff79,0xffffff,0x986bff];
+    for(let i=0;i<54;i++){
+      const t=seconds-(i%7)*.026;
+      if(t<0) continue;
+      const side=i%2?1:-1;
+      const x=640+side*(391+(38+i*47%270)*t+13*Math.sin(t*7+i));
+      const y=464-(460+i*61%380)*t+545*t*t;
+      const angle=i+t*(5+i%6);
+      const dx=8*Math.cos(angle),dy=8*Math.sin(angle);
+      g.lineStyle(3+3*Math.abs(Math.cos(angle)),colors[i%5],Math.min(1,(1.7-t)*3));
+      g.lineBetween(x-dx,y-dy,x+dx,y+dy);
+    }
+  }
+
+  animateRound(){
+    const t=this.elapsed/1000;
+    if(this.phase==='guess'){
+      const enter=Phaser.Math.Easing.Back.Out(Math.min(1,t/.38));
+      this.card.setScale(.87+.13*enter).setY(352+16*(1-enter)+5*Math.sin(t*2));
+      this.photo.setScale(this.photoScale*(.969+.031*Math.sin(t*1.8)));
+      this.photo.setAngle(1.2*Math.sin(t*1.6)*(this.index%2?1:-1));
+    }else{
+      const pop=Phaser.Math.Easing.Back.Out(Math.min(1,t/.34));
+      this.answerLabel.setScale(this.answerScale*(.72+.28*pop));
+      this.card.setY(330+4*Math.sin(t*2));
+      this.celebrate(t);
+    }
   }
 
   update(_,delta) {
-    if (!['guess','answer'].includes(this.phase) || this.paused || editor.open) return;
-    this.beatDelay -= delta;
-    if (this.beatDelay <= 0) {
-      const pitch = melody[this.beat % melody.length];
-      if (pitch) note(pitch,.24,0,true);
-      if (this.beat % 4 === 0) note([131,147,123,131][Math.floor(this.beat/4)%4],.38,0,true);
-      this.beat++;
-      this.beatDelay = 360;
+    if(['welcome','grid','subscribe'].includes(this.phase)) return this.updateVideo(delta);
+    if(this.phase==='ready' && !videoCard.hidden){
+      if(preferences.motion && !editor.open) this.animateBackdrop(delta);
+      return;
+    }
+    if(!cover.hidden){
+      if(comicMode && preferences.motion && !editor.open) this.animateBackdrop(delta);
+      return;
+    }
+    if (!['countdown','guess','answer','done'].includes(this.phase) || this.paused || editor.open) return;
+    if(preferences.motion) this.animateBackdrop(delta);
+    if(this.phase==='done'){
+      this.elapsed+=delta;
+      if(preferences.motion) this.celebrate(this.elapsed/1000);
+      if(preferences.videoCTA) animateVideoCard(this.elapsed);
+      return;
     }
     this.elapsed+=delta;
+    if(this.phase==='countdown'){
+      if(this.elapsed>=3000){
+        this.begin(0);
+        cue('orchard');
+        return;
+      }
+      const number=3-Math.floor(this.elapsed/1000);
+      if(this.countLabel.text!==String(number)) this.showCount(number);
+      const progress=Math.min(1,(this.elapsed%1000)/320);
+      this.countLabel.setScale(preferences.motion ? .78+.22*Phaser.Math.Easing.Back.Out(progress) : 1);
+      return;
+    }
+    if(preferences.motion) this.animateRound();
     if(this.phase==='guess'){
       const duration = preferences.guess*1000;
       const remaining = Math.max(0,duration-this.elapsed);
-      const width = Math.round(734*remaining/duration);
-      this.fill.setVisible(width>0);
-      if (width>0) this.fill.setCrop(0,0,width,47);
-      const second = Math.ceil(remaining/1000);
-      if (second !== this.lastSecond && second>0 && second<=3) note(660,.065);
-      this.lastSecond = second;
+      this.drawTimer(remaining/duration);
       if (remaining>0) return;
-      note(784,.13);
-      note(1047,.22,.13);
+      cue('reveal');
       this.phase='answer';
-      document.querySelector('#hint').textContent = 'Đây là đáp án!';
+      document.querySelector('#hint').textContent = t('Đây là đáp án!');
       this.elapsed=0;
       this.timer.setVisible(false);
-      this.title.setVisible(false);
+
+      this.title.setScale(1).setText(t('Đáp án là…')).setFontSize(46);
       this.card.setAngle(0).setScale(.96).setY(330);
       const name=rounds[this.index][1];
-      this.layer.add(this.label(640,602,name,74).setShadow(0,5,'#00877f',0,true,true));
-      statusText.textContent='Đáp án: '+name;
+      this.photo.setScale(this.photoScale).setAngle(0);
+      this.answerLabel=this.fitTitle(this.label(640,613,name,78,'#ffeb65').setStroke('#073878',13));
+      this.answerScale=this.answerLabel.scaleX;
+      this.layer.add(this.answerLabel);
+      if(preferences.motion) this.animateRound();
+      statusText.textContent=t('Đáp án: ')+name;
     } else if(this.elapsed>=preferences.reveal*1000){
       if(this.index+1<rounds.length) return this.begin(this.index+1);
       this.phase='done';
-      restartButton.hidden = false;
+      this.elapsed=0;
+      this.confetti.clear();
+      stopAudio();
+      cue('finish');
       pauseButton.hidden = true;
-      document.querySelector('#hint').textContent = 'Con muốn chơi thêm lần nữa không?';
+      document.querySelector('#hint').textContent = t('Con muốn chơi thêm lần nữa không?');
       this.layer.removeAll(true);
-      this.layer.add(this.label(640,330,'Hoàn thành rồi!',60));
-      this.layer.add(this.label(640,415,'Đã hoàn thành '+rounds.length+' câu',32));
+      if(preferences.videoCTA) showVideoCard('end');
+      else {
+      this.layer.add(this.label(640,303,t('Giỏi quá!'),96,'#ffeb65').setStroke('#073878',14));
+      this.layer.add(this.label(640,415,t('Đã hoàn thành ')+rounds.length+t(' câu'),46).setStroke('#073878',10));
+      statusText.textContent=t('Đã hoàn thành ')+rounds.length+t(' câu.');
+      }
       pauseButton.disabled=true;
-      statusText.textContent='Đã hoàn thành '+rounds.length+' câu.';
     }
   }
 }

@@ -49,12 +49,24 @@ const topicTemplates = [
     "Đây là gì?"
   ]
 ];
-const defaults = {videoIntro:true,videoCTA:true,brandEnabled:true,channelName:'',channelLogo:'',brandOpacity:42,prompt:"Đây là quả gì?",language:'vi',quizTitle:'Đoán tên {n} loại quả',guess:5,reveal:3,background:'#07d6c2',motion:!matchMedia("(prefers-reduced-motion: reduce)").matches,pattern:true,sound:true,volume:55,music:true,musicVolume:32};
+const ctaDefaults={
+  "welcomeText": "Chào mừng bé trở lại với",
+  "subHeading": "Trước khi bắt đầu…",
+  "subMessage": "Đăng ký kênh để khám phá thêm nhiều câu đố vui!",
+  "subButton": "Đăng ký",
+  "endHeading": "Chọn thử thách tiếp theo nhé!",
+  "endMessage": "Nhớ thích video và đăng ký kênh nhé!",
+  "endButton": "Thích & Đăng ký"
+};
+const ctaFields=Object.fromEntries(Object.keys(ctaDefaults).flatMap(key=>[[key+'_vi',''],[key+'_en','']]));
+const defaults = {comicTheme:'blue',...ctaFields,endCTA:true,welcomeTime:2.35,subscribeTime:4.2,videoIntro:true,videoCTA:true,brandEnabled:true,channelName:'',channelLogo:'',brandOpacity:42,prompt:"Đây là quả gì?",language:'vi',quizTitle:'Đoán tên {n} loại quả',guess:5,reveal:3,background:'#07d6c2',motion:!matchMedia("(prefers-reduced-motion: reduce)").matches,pattern:true,sound:true,volume:55,music:true,musicVolume:32};
 const preferences = {...defaults};
 function readOptions(values) {
   for (const [key,initial] of Object.entries(defaults)) {
     const value = values?.[key];
     if (typeof value !== typeof initial) continue;
+    if(['welcomeTime','subscribeTime'].includes(key) && !(value>=1 && value<=30)) continue;
+    if(key==='comicTheme' && !Object.hasOwn(comicThemes,value)) continue;
     if (key === 'language' && !['vi','en'].includes(value)) continue;
     if(key==='channelLogo' && value && !value.startsWith('data:image/png;base64,')) continue;
     if(key==='brandOpacity' && !(value>=10 && value<=100)) continue;
@@ -114,6 +126,7 @@ try {
   const payload = JSON.parse(localStorage.getItem(storageKey));
   const saved = Array.isArray(payload) ? payload : payload?.rounds;
   readOptions(payload?.options);
+  if(payload?.options?.endCTA===undefined) preferences.endCTA=preferences.videoCTA;
   comicMode = payload?.comicMode ?? (!payload?.backgroundImage && (!payload?.options?.background || payload.options.background===defaults.background));
   if (isImageUrl(payload?.backgroundImage) || /^data:image\/jpeg;base64,/.test(payload?.backgroundImage))
     backgroundImage = payload.backgroundImage;
@@ -145,8 +158,17 @@ function setupEditor(onSave) {
     topic.value = '';
   };
   const fruitName = (key,name) => language.value === 'en' ? key.replaceAll('-', ' ') : name;
+  function showCTAFields(){
+    for(const key of Object.keys(ctaFields)){
+      const input=document.getElementById(key);
+      input.hidden=input.lang!==language.value;
+      input.placeholder=translate(ctaDefaults[key.slice(0,-3)],input.lang);
+    }
+  }
   language.onchange = () => {
     editorLabels(language.value);
+    highlightTheme();
+    showCTAFields();
     error.textContent = '';
     [title,promptField].forEach((input,i)=>{
       const match=topicTemplates.find(pair=>[pair[i],translate(pair[i],'en')].includes(input.value));
@@ -168,7 +190,45 @@ function setupEditor(onSave) {
   let upload = '';
   let fileVersion = 0;
   let reading = false;
+  const gallery=document.querySelector('#theme-gallery');
+  const selectedTheme=document.querySelector('#comicTheme');
+  function highlightTheme(){
+    for(const button of gallery.children){
+      button.setAttribute('aria-pressed',String(button.value===selectedTheme.value));
+      button.lastElementChild.textContent=comicThemes[button.value][language.value==='en'?1:0];
+    }
+  }
+  for(const key of Object.keys(comicThemes)){
+    const button=document.createElement('button');
+    button.type='button';
+    button.value=key;
+    const canvas=document.createElement('canvas');
+    canvas.width=320; canvas.height=180;
+    button.append(canvas,document.createElement('span'));
+    button.onclick=()=>{selectedTheme.value=key;highlightTheme();};
+    gallery.append(button);
+  }
+  const patternField=document.getElementById('pattern');
+  function drawGallery(){
+    for(const button of gallery.children){
+      const canvas=button.querySelector('canvas');
+      if(canvas.dataset.pattern===String(patternField.checked)) continue;
+      canvas.dataset.pattern=String(patternField.checked);
+      const ctx=canvas.getContext('2d');
+      ctx.setTransform(.25,0,0,.25,160,90);
+      drawComic(button.value,(id,size,depth,paint)=>{
+        if(id==='comic-dots' && !patternField.checked) return;
+        ctx.save();
+        paint(ctx);
+        ctx.restore();
+      });
+    }
+  }
+  patternField.addEventListener('change',drawGallery);
   function showBackground() {
+    if(mode.value==='comic') drawGallery();
+    gallery.hidden=mode.value!=='comic';
+    highlightTheme();
     document.querySelector('#background').closest('label').style.display=mode.value==='comic'?'none':'';
     link.hidden = link.disabled = mode.value !== 'url';
     link.required = !link.hidden;
@@ -290,7 +350,7 @@ function setupEditor(onSave) {
   const field = key=>document.getElementById(key);
   function summarize(){
     const count = rows.childElementCount;
-    const seconds = 3+(field('videoIntro').checked?(welcomeMs+gridMs)/1000:0)+(field('videoCTA').checked?subscribeMs/1000:0)+count*(Number(field('guess').value)+Number(field('reveal').value));
+    const seconds = 3+(field('videoIntro').checked?(Number(field('welcomeTime').value)+gridMs/1000):0)+(field('videoCTA').checked?Number(field('subscribeTime').value):0)+count*(Number(field('guess').value)+Number(field('reveal').value));
     field('duration').textContent = count+local(' câu')+' · ≈ '+Math.floor(seconds/60)+':'+String(Math.floor(seconds%60)).padStart(2,'0');
     Array.from(rows.children).forEach((row,i)=>{
       row.querySelector('b').textContent='#'+(i+1);
@@ -299,7 +359,7 @@ function setupEditor(onSave) {
     });
   }
   new MutationObserver(summarize).observe(rows,{childList:true});
-  for(const id of ['guess','reveal','language','videoIntro','videoCTA']) field(id).addEventListener('input',summarize);
+  for(const id of ['guess','reveal','language','videoIntro','videoCTA','welcomeTime','subscribeTime']) field(id).addEventListener('input',summarize);
   field('export-script').onclick = async()=>{
     if(!form.reportValidity()) return;
     const items = readRows();
@@ -404,6 +464,7 @@ function setupEditor(onSave) {
     showBackground();
     rows.replaceChildren();
     editorLabels(language.value);
+    showCTAFields();
     rounds.forEach(addRow);
     error.textContent = '';
     editor.showModal();
@@ -498,6 +559,7 @@ screenButton.onclick=async()=>{
 };
 document.addEventListener('fullscreenchange',()=>{
   screenButton.textContent=document.fullscreenElement?t('Thoát toàn màn hình'):t('⛶ Toàn màn hình');
+  if(document.fullscreenElement && main.classList.contains('clean')) return;
   showControls();
 });
 document.addEventListener('pointermove',e=>{
@@ -556,10 +618,18 @@ function showCover(){
     tile.className='fruit-tile';
     tile.style.setProperty('--delay',(-i*.48)+'s');
     tile.style.setProperty('--rim',rims[(i+Math.floor(i/5)*2)%5]);
-    const img=new Image();
-    img.alt=name;
-    img.src=isImageUrl(key)?key:'assets/'+key+'.jpg';
-    tile.append(img);
+    if(i===9 && rounds.length>12){
+      tile.classList.add('bonus-tile');
+      const count=document.createElement('strong');
+      count.textContent='+'+(rounds.length-12);
+      count.style.fontSize=Math.min(7.4,23/count.textContent.length)+'cqw';
+      tile.append(count);
+    }else{
+      const img=new Image();
+      img.alt=name;
+      img.src=isImageUrl(key)?key:'assets/'+key+'.jpg';
+      tile.append(img);
+    }
     grid.append(tile);
   }
   fitCoverTitle();
@@ -569,7 +639,7 @@ const videoCard=document.querySelector('#video-card');
 const stack=videoCard.querySelector('.video-stack');
 const emblem=stack.querySelector('.video-emblem');
 const action=stack.querySelector('.video-action');
-const slideMs=650, gridMs=3900, welcomeMs=2350, subscribeMs=4200;
+const slideMs=650, gridMs=3900;
 function showVideoCard(kind){
   const channel=preferences.brandEnabled ? preferences.channelName.trim() : '';
   const welcome=kind==='welcome', end=kind==='end';
@@ -579,12 +649,16 @@ function showVideoCard(kind){
   const heading=stack.querySelector('.video-heading');
   const name=stack.querySelector('.video-name');
   const detail=stack.querySelector('.video-detail');
-  heading.textContent=welcome ? (channel?t('Chào mừng bé trở lại với'):t('Chào mừng bé trở lại!')) :
-    end?t('Chọn thử thách tiếp theo nhé!'):t('Trước khi bắt đầu…');
-  name.textContent=end?'':channel;
+  const custom=key=>preferences[key+'_'+preferences.language].trim();
+  const copy=key=>(custom(key)||t(ctaDefaults[key])).replaceAll('{channel}',()=>channel);
+  const headingKey=welcome?'welcomeText':end?'endHeading':'subHeading';
+  heading.textContent=welcome && !channel && !custom(headingKey)?t('Chào mừng bé trở lại!'):copy(headingKey);
+  const messageKey=end?'endMessage':'subMessage';
+  detail.textContent=welcome?'':copy(messageKey);
+  const inlineName=custom(headingKey).includes('{channel}') || (!welcome && custom(messageKey).includes('{channel}'));
+  name.textContent=end||inlineName?'':channel;
   name.style.fontSize='6cqw';
   if(name.offsetWidth>stack.clientWidth) name.style.fontSize=6*stack.clientWidth/name.offsetWidth+'cqw';
-  detail.textContent=welcome?'':end?t('Nhớ thích video và đăng ký kênh nhé!'):t('Đăng ký kênh để khám phá thêm nhiều câu đố vui!');
   emblem.replaceChildren();
   if(welcome||end){
     if(hasLogo()){
@@ -596,7 +670,17 @@ function showVideoCard(kind){
   }
   action.hidden=welcome;
   action.style.display=welcome?'none':'flex';
-  action.querySelector('span').textContent=end?t('Thích & Đăng ký'):t('Đăng ký');
+  action.querySelector('span').textContent=copy(end?'endButton':'subButton');
+  for(const element of [heading,detail,action]){
+    element.style.fontSize='';
+    if(!element.offsetHeight) continue;
+    const maxHeight=videoCard.clientHeight*(element===action?.16:.21);
+    let size=parseFloat(getComputedStyle(element).fontSize);
+    while(element.offsetHeight>maxHeight && size>6){
+      size*=.92;
+      element.style.fontSize=size/videoCard.clientWidth*100+'cqw';
+    }
+  }
   statusText.textContent=[heading.textContent,name.textContent,detail.textContent].join(' ');
 }
 
@@ -713,60 +797,7 @@ class FruitQuiz extends Phaser.Scene {
       texture.refresh();
       return this.add.image(640,360,key).setDepth(depth);
     };
-    const base=layer('comic-base',1280,-.95,ctx=>{
-      const gradient=ctx.createLinearGradient(-640,-360,640,360);
-      gradient.addColorStop(0,'#54b8ff');
-      gradient.addColorStop(.55,'#008aff');
-      gradient.addColorStop(1,'#0067ef');
-      ctx.fillStyle=gradient;
-      ctx.fillRect(-640,-360,1280,720);
-      ctx.fillStyle='rgba(161,231,255,.12)';
-      for(let x=-640;x<=640;x+=16)for(let y=-360;y<=360;y+=16){
-        const r=(Math.hypot(x,y)-470)/60;
-        if(r<=0) continue;
-        ctx.beginPath();
-        ctx.arc(x,y+(x%32?8:0),r,0,Math.PI*2);
-        ctx.fill();
-      }
-    });
-    const rays=layer('comic-rays',1500,-.9,ctx=>{
-      function wedge(angle,width,start,color){
-        ctx.save();
-        ctx.rotate(angle);
-        ctx.fillStyle=color;
-        ctx.beginPath();
-        ctx.moveTo(start,0);
-        ctx.lineTo(750,-width);
-        ctx.lineTo(750,width);
-        ctx.fill();
-        ctx.restore();
-      }
-      for(let i=0;i<24;i++){
-        const a=i*Math.PI/12+.035*Math.sin(i*5);
-        wedge(a,36+(i*19)%42,0,i%3?'#80e0ff38':'#0050cf26');
-        if(i%3===0) wedge(a+.085,12,80,'#95eaff42');
-        if(i%4!==1) wedge(a-.062,8+i%6,175+i*47%220,'#004abb66');
-        if(i%5===2) wedge(a-.1,5,240,'#003faa55');
-      }
-    });
-    const dots=layer('comic-dots',900,-.85,ctx=>{
-      const halo=ctx.createRadialGradient(0,0,0,0,0,440);
-      halo.addColorStop(0,'#adf0ff91');
-      halo.addColorStop(1,'#82edff00');
-      ctx.fillStyle=halo;
-      ctx.fillRect(-450,-450,900,900);
-      ctx.fillStyle='rgba(184,243,255,.48)';
-      ctx.beginPath();
-      for(let i=-32;i<=32;i++) for(let j=-32;j<=32;j++){
-        const x=i*14,y=j*14+(i%2)*7;
-        const r=10*(1-Math.hypot(x,y)/420);
-        if(r<=0) continue;
-        ctx.moveTo(x+r,y);
-        ctx.arc(x,y,r,0,Math.PI*2);
-      }
-      ctx.fill();
-    });
-    return {base,rays,dots};
+    return drawComic(preferences.comicTheme,layer);
   }
 
   paintBackdrop() {
@@ -776,7 +807,17 @@ class FruitQuiz extends Phaser.Scene {
     this.backdrop ??= this.add.graphics().setDepth(-1);
     const g = this.backdrop.clear();
     this.setBackdropImage(backgroundImage);
-    if(comicMode) this.comic ??= this.createComicBackground();
+    if(comicMode && this.comicTheme!==preferences.comicTheme){
+      if(this.comic){
+        for(const sprite of Object.values(this.comic)){
+          const key=sprite.texture.key;
+          sprite.destroy();
+          this.textures.remove(key);
+        }
+      }
+      this.comic=this.createComicBackground();
+      this.comicTheme=preferences.comicTheme;
+    }
     if(this.comic){
       this.comic.base.setVisible(comicMode);
       this.comic.rays.setVisible(comicMode).setRotation(0);
@@ -821,6 +862,7 @@ class FruitQuiz extends Phaser.Scene {
   }
 
   startVideo(){
+    if(document.fullscreenElement) main.classList.add('clean');
     this.elapsed=0;
     this.paused=false;
     pauseButton.hidden=false;
@@ -853,7 +895,7 @@ class FruitQuiz extends Phaser.Scene {
     const ms=this.elapsed;
     if(this.phase==='welcome'){
       animateVideoCard(ms);
-      if(ms<welcomeMs) return;
+      if(ms<preferences.welcomeTime*1000) return;
       this.phase='grid';
       this.elapsed=0;
       this.visibleTiles=0;
@@ -893,8 +935,8 @@ class FruitQuiz extends Phaser.Scene {
       return;
     }
     animateVideoCard(ms);
-    if(ms>=1510 && !this.rang){this.rang=true;cue('reveal');}
-    if(ms>=subscribeMs) this.startCountdown();
+    if(ms>=Math.min(1510,preferences.subscribeTime*430) && !this.rang){this.rang=true;cue('reveal');}
+    if(ms>=preferences.subscribeTime*1000) this.startCountdown();
   }
 
   startCountdown() {
@@ -1033,7 +1075,7 @@ class FruitQuiz extends Phaser.Scene {
     this.skyTime=(this.skyTime || 0)+dt/1000;
     const t=this.skyTime;
     if(comicMode){
-      this.comic.rays.setRotation(t*.045);
+      this.comic.rays.setRotation(t*comicThemes[this.comicTheme][6]);
       this.comic.dots.setScale(1+.075*Math.sin(t*1.55));
       return;
     }
@@ -1111,7 +1153,7 @@ class FruitQuiz extends Phaser.Scene {
     if(this.phase==='done'){
       this.elapsed+=delta;
       if(preferences.motion) this.celebrate(this.elapsed/1000);
-      if(preferences.videoCTA) animateVideoCard(this.elapsed);
+      if(preferences.endCTA) animateVideoCard(this.elapsed);
       return;
     }
     this.elapsed+=delta;
@@ -1158,7 +1200,7 @@ class FruitQuiz extends Phaser.Scene {
       pauseButton.hidden = true;
       document.querySelector('#hint').textContent = t('Con muốn chơi thêm lần nữa không?');
       this.layer.removeAll(true);
-      if(preferences.videoCTA) showVideoCard('end');
+      if(preferences.endCTA) showVideoCard('end');
       else {
       this.layer.add(this.label(640,303,t('Giỏi quá!'),96,'#ffeb65').setStroke('#073878',14));
       this.layer.add(this.label(640,415,t('Đã hoàn thành ')+rounds.length+t(' câu'),46).setStroke('#073878',10));

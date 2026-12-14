@@ -72,11 +72,11 @@ dialog button{color:var(--ink);border:1px solid #bbcab6;min-height:40px}dialog b
 #video-card{position:absolute;inset:0 0 auto;aspect-ratio:16/9;container-type:inline-size;pointer-events:none;overflow:hidden;color:white}
 #video-card:not([hidden]){display:grid;place-items:center}
 .video-stack{width:88%;text-align:center;display:flex;flex-direction:column;align-items:center;gap:1.5cqw;font:900 4.4cqw/1.16 system-ui;paint-order:stroke fill;-webkit-text-stroke:.6cqw #12336f;text-shadow:0 .45cqw #12336f}
-.video-emblem{width:15cqw;height:15cqw;display:grid;place-items:center;border-radius:50%;background:#fff;border:.74cqw solid #ffd64a;box-shadow:0 .75cqw #11336877;font-size:9cqw;color:#ffbd13;overflow:hidden}
-.video-emblem img{width:100%;height:100%;object-fit:contain;min-height:0}
+.video-emblem{width:15cqw;height:15cqw;display:grid;grid-template:100% / 100%;place-items:center;border-radius:50%;background:#fff;border:.74cqw solid #ffd64a;box-shadow:0 .75cqw #11336877;font-size:9cqw;color:#ffbd13;overflow:hidden}
+.video-emblem img{width:90%;height:90%;min-width:0;object-fit:contain;min-height:0}
 .video-name{color:#ffec52;font-size:6cqw;white-space:nowrap;letter-spacing:-.025em}
 .video-detail{font-size:3.1cqw}
-.video-stack :empty{display:none}
+.video-stack > :empty{display:none}
 .video-action{display:flex;align-items:center;gap:1.2cqw;padding:1.2cqw 3.1cqw;border-radius:5cqw;border:.5cqw solid white;background:linear-gradient(#ff4942,#e20c29);box-shadow:0 .7cqw #891431,0 1cqw 1.2cqw #12336f55;font:1000 3.6cqw/1 system-ui;text-transform:uppercase;-webkit-text-stroke:0;text-shadow:0 .25cqw #9c1126}
 .video-action svg{width:3.5cqw;height:3.5cqw;fill:white}
 #video-card[data-kind="end"] .video-stack{height:88%;justify-content:space-between;gap:0}
@@ -85,6 +85,21 @@ dialog button{color:var(--ink);border:1px solid #bbcab6;min-height:40px}dialog b
 #video-card[data-kind="end"] .video-action{font-size:2.7cqw;padding:.8cqw 2.5cqw}
 #video-card[data-kind="end"] .video-detail{font-size:2.6cqw;margin-bottom:1.2cqw}
 #cover.frozen *{animation-play-state:paused!important}
+#cta-settings .cta-copy{display:grid;gap:4px;grid-template-columns:1fr;white-space:normal}
+#cta-settings .cta-copy input{width:100%;font:inherit}
+#cta-settings .options{grid-template-columns:minmax(0,1fr)}
+.video-heading,.video-detail,.video-action span{overflow-wrap:anywhere}
+.video-action{max-width:95%}
+#theme-gallery:not([hidden]){display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}
+#theme-gallery button{border:2px solid #ccdaca;border-radius:13px;padding:3px;background:white;overflow:hidden}
+#theme-gallery canvas{height:auto;aspect-ratio:16/9;border-radius:9px}
+#theme-gallery span{display:block;padding:5px 0;font-weight:750}
+#theme-gallery button:hover,#theme-gallery button[aria-pressed=true]{border-color:#08725e;background:#d7f59a}
+#theme-gallery button[aria-pressed=true] span:before{content:"✓ "}
+@media(max-width:460px){#theme-gallery:not([hidden]){grid-template-columns:repeat(2,minmax(0,1fr))}}
+.fruit-tile.bonus-tile{display:grid;place-items:center;border-color:#ffe655;background:repeating-conic-gradient(from 8deg,#ffffff1c 0deg 12deg,transparent 12deg 24deg),linear-gradient(145deg,#aa53fe,#5530bd)}
+.bonus-tile strong{font:1000 7cqw/1 system-ui;color:#fff264;letter-spacing:-.055em;paint-order:stroke fill;-webkit-text-stroke:.55cqw #371c86;text-shadow:0 .48cqw #371c86}
+#cover.moving .bonus-tile strong{animation:floatImage 1.8s ease-in-out infinite}
 </style>
 <main><div id="stage" role="img" aria-label="Trò chơi đoán hình"></div><section id="cover" hidden><h1><span id="cover-title"></span></h1><div id="cover-grid"></div></section><section id="video-card" hidden><div class="video-stack">
 <div class="video-heading"></div><div class="video-emblem"></div><div class="video-name"></div>
@@ -104,13 +119,27 @@ dialog button{color:var(--ink);border:1px solid #bbcab6;min-height:40px}dialog b
 <label>Họa tiết nền<input id="pattern" type="checkbox"></label>
 <label>Nguồn ảnh <select id="bg-mode"><option value="comic">Tia sáng truyện tranh</option><option value="color">Dùng màu nền</option><option value="url">URL bên ngoài</option><option value="file">Tệp trên máy</option></select></label>
 </div><div class="group">
+<input type="hidden" id="comicTheme"><div id="theme-gallery" hidden></div>
 <input id="bg-url" aria-label="URL ảnh nền" type="url" placeholder="https://…">
 <input id="bg-file" aria-label="Tải ảnh nền" type="file" accept="image/*">
 <img id="bg-preview" hidden alt="Xem trước nền" style="max-width:100%;max-height:120px;margin-top:8px">
-</div></details><details id="branding-settings"><summary>Nhận diện kênh</summary>
-<div class="options">
+</div></details><details id="cta-settings"><summary>Lời mời tương tác (CTA)</summary>
+<div class="group"><p>Soạn riêng cho từng ngôn ngữ. Để trống để dùng lời mặc định. Dùng {channel} để chèn tên kênh.</p>
+<fieldset class="audio-group"><legend>Mở đầu</legend><div class="options">
 <label>Mở đầu và lưới hình<input id="videoIntro" type="checkbox"></label>
-<label>Mời đăng ký và thích<input id="videoCTA" type="checkbox"></label>
+<label>Lời chào (giây)<input type="number" id="welcomeTime" min="1" max="30" step="0.05" required></label>
+<label class="cta-copy">Lời chào<input type="text" lang="vi" id="welcomeText_vi" maxlength="64"><input type="text" lang="en" id="welcomeText_en" maxlength="64"></label>
+</div></fieldset>
+<fieldset class="audio-group"><legend>Trước khi chơi</legend><div class="options">
+<label>Hiện lời mời đăng ký<input id="videoCTA" type="checkbox"></label>
+<label>Thời lượng (giây)<input type="number" id="subscribeTime" min="1" max="30" step="0.1" required></label>
+<label class="cta-copy">Tiêu đề<input type="text" lang="vi" id="subHeading_vi" maxlength="64"><input type="text" lang="en" id="subHeading_en" maxlength="64"></label><label class="cta-copy">Lời nhắn<input type="text" lang="vi" id="subMessage_vi" maxlength="120"><input type="text" lang="en" id="subMessage_en" maxlength="120"></label><label class="cta-copy">Chữ trên nút<input type="text" lang="vi" id="subButton_vi" maxlength="30"><input type="text" lang="en" id="subButton_en" maxlength="30"></label>
+</div></fieldset>
+<fieldset class="audio-group"><legend>Cuối video</legend><div class="options">
+<label>Hiện lời mời cuối video<input id="endCTA" type="checkbox"></label>
+<label class="cta-copy">Tiêu đề<input type="text" lang="vi" id="endHeading_vi" maxlength="64"><input type="text" lang="en" id="endHeading_en" maxlength="64"></label><label class="cta-copy">Lời nhắn<input type="text" lang="vi" id="endMessage_vi" maxlength="120"><input type="text" lang="en" id="endMessage_en" maxlength="120"></label><label class="cta-copy">Chữ trên nút<input type="text" lang="vi" id="endButton_vi" maxlength="30"><input type="text" lang="en" id="endButton_en" maxlength="30"></label>
+</div></fieldset></div></details><details id="branding-settings"><summary>Nhận diện kênh</summary>
+<div class="options">
 <label>Hiện nhận diện kênh<input id="brandEnabled" type="checkbox"></label>
 <label>Tên kênh<input id="channelName" type="text" maxlength="60" placeholder="@Channel"></label>
 <label>Độ đậm tên kênh<input id="brandOpacity" type="range" min="10" max="100" step="1"></label>
@@ -133,5 +162,5 @@ dialog button{color:var(--ink);border:1px solid #bbcab6;min-height:40px}dialog b
 <div id="rows"></div><button type="button" id="add">+ Thêm câu</button> <button type="button" id="add-url">+ Ảnh từ URL</button>
 </div></details><p id="error" role="alert"></p><div class="actions"><button type="button" id="restore-defaults">Khôi phục cài đặt gốc</button><button type="button" id="cancel">Hủy</button><button class="primary">Lưu</button></div>
 </form></dialog>
-<script src="vendor/phaser.min.js"></script><script src="languages.js"></script><script src="vendor/exceljs.min.js"></script><script src="scripts.js"></script><script src="game.js"></script>
+<script src="vendor/phaser.min.js"></script><script src="languages.js"></script><script src="vendor/exceljs.min.js"></script><script src="scripts.js"></script><script src="backgrounds.js"></script><script src="game.js"></script>
 </html>

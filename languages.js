@@ -184,3 +184,19 @@ Object.assign(english,{
   "Thích & Đăng ký": "Like & Subscribe",
   "Đăng ký": "Subscribe"
 });
+
+Object.assign(english,{
+  "Lời mời tương tác (CTA)": "Calls to action (CTA)",
+  "Soạn riêng cho từng ngôn ngữ. Để trống để dùng lời mặc định. Dùng {channel} để chèn tên kênh.": "Edit each language separately. Leave blank for defaults. Insert {channel} for the channel name.",
+  "Mở đầu": "Intro",
+  "Lời chào (giây)": "Welcome (seconds)",
+  "Lời chào": "Greeting",
+  "Trước khi chơi": "Before play",
+  "Hiện lời mời đăng ký": "Show subscribe prompt",
+  "Thời lượng (giây)": "Duration (seconds)",
+  "Tiêu đề": "Heading",
+  "Lời nhắn": "Message",
+  "Chữ trên nút": "Button label",
+  "Cuối video": "End screen",
+  "Hiện lời mời cuối video": "Show end prompt"
+});

@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="vi">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Đoán trái cây</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#053e40;color:white;font-family:system-ui,sans-serif;min-height:100svh;display:grid;place-content:center}main{width:min(100vw,160svh);position:relative}#stage{aspect-ratio:16/9}canvas{width:100%;height:100%;display:block}footer{display:flex;gap:10px;justify-content:flex-end;padding:8px 12px}button{font:600 14px system-ui;color:white;border:1px solid #659593;border-radius:22px;padding:7px 16px;background:transparent;cursor:pointer}button:hover,button:focus-visible{background:#11635f}button:disabled{opacity:.5}.sr{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+dialog{background:#073f40;color:white;border:1px solid #659593;border-radius:18px;width:min(600px,94vw);max-height:86svh;padding:22px}dialog::backdrop{background:#002e30ba}dialog h2{margin:0 0 16px}#rows{display:grid;gap:8px;margin-bottom:12px}.row{display:grid;grid-template-columns:40px 1fr 1.3fr 1fr auto;align-items:center;gap:6px}.row img{width:40px;border-radius:8px}.row input,.row select{min-width:0;width:100%;padding:8px 4px;border:0;border-radius:6px;font:inherit}.actions{background:#073f40;padding:12px 0 0;display:flex;justify-content:flex-end;gap:8px}.primary{background:#cfff57;color:#073f40}.primary:hover{background:#deff90}#settings{font-size:20px;line-height:1}.row button{padding:6px 9px}@media(max-width:500px){dialog{padding:12px}.row{grid-template-columns:1fr 1.3fr 1fr auto}.row img{display:none}}
+.row .url{grid-column:1/-1}.row input[hidden]{display:none}.options{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:14px;background:#105251;padding:16px;border-radius:12px}.options label{display:grid;gap:5px;font-size:14px}.options input:not([type=checkbox]){width:100%;min-height:30px}.options input[type=checkbox]{justify-self:start;accent-color:#cfff57}
+
+#cover{position:absolute;inset:0 0 auto;aspect-ratio:16/9;container-type:inline-size;display:grid;grid-template-rows:24% 1fr;gap:1%;padding:0 .5% 1%;background:linear-gradient(145deg,#006dc8,#05bcff);overflow:hidden;border-radius:1.4vw}
+#cover[hidden]{display:none}
+#cover h1{margin:0;border-radius:3cqw;background:linear-gradient(#ff1604,#e50800);box-shadow:0 .65cqw 0 #003569;display:flex;align-items:center;justify-content:center;overflow:hidden}
+#cover-title{display:block;white-space:pre;font:1000 10.5cqw/.98 Impact,"Arial Black",system-ui,sans-serif;color:white;text-shadow:0 .5cqw .2cqw #581509;letter-spacing:-.04em}
+#cover-title strong{color:#ffea00;font-weight:inherit}
+#cover-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));grid-template-rows:repeat(2,minmax(0,1fr));gap:.65cqw}
+.fruit-tile{min-height:0;display:grid;place-items:center;border:.48cqw solid white;border-radius:2.8cqw;overflow:hidden;box-shadow:0 .34cqw .12cqw #0071ac;background:radial-gradient(ellipse at 38% 35%,white -140%,var(--tile) 76%)}
+.fruit-tile img{width:94%;height:94%;object-fit:contain;min-height:0;mix-blend-mode:multiply}
+
+:root{--ink:#193e36;--leaf:#ccff65}
+body{background:#e9f2df;color:var(--ink);padding:8px}main{width:min(calc(100vw - 16px),148svh,1280px);background:#fffdf4;border-radius:20px;box-shadow:0 5px 0 #c6d6bd;overflow:hidden}
+footer{align-items:center;justify-content:space-between;flex-wrap:wrap;padding:clamp(10px,2vw,22px);gap:10px}#hint{font-size:clamp(16px,2vw,24px);font-weight:750;margin:0;flex:1 1 200px}
+footer button{color:var(--ink);min-height:48px;border:2px solid #c4d4c2}footer button:hover,footer button:focus-visible{background:#e7f2da}
+#restart,#pause{background:var(--leaf);border:2px solid var(--ink);box-shadow:0 3px 0 var(--ink);font-size:20px;padding:9px 24px}
+#settings{font-size:17px;background:#fffdf4}button[hidden]{display:none}
+dialog{color:var(--ink);background:#fffdf4;border:0;padding:0;width:min(660px,96vw);max-height:90svh}
+#data-form{padding:20px}dialog h2{font-size:23px}details{margin:9px 0;border:1px solid #cddbc6;border-radius:12px;overflow:hidden}summary{cursor:pointer;padding:14px;background:#eef4e8;font-weight:750}
+.options,.group{background:transparent;padding:12px}.options input,.group select,.row input,.row select{border:1px solid #b5c8b2;border-radius:8px;color:var(--ink);background:white;padding:6px;min-height:38px}
+.options label{font-weight:600}.group input[type=url]{width:100%;padding:9px;margin-top:8px}.group input[type=file]{max-width:100%}
+dialog button{color:var(--ink);border:1px solid #bbcab6;min-height:40px}dialog button:hover,dialog button:focus-visible{background:#e2f1d4}.actions{background:#fffdf4}.row{padding:10px 0;border-bottom:1px solid #e1e8d9}.row button{color:#aa3030}.options input[type=checkbox]{width:22px;height:22px}.group p{font-size:14px;margin:0 0 8px}
+@media(max-width:560px){#hint{flex-basis:100%;text-align:center}footer{justify-content:center}#data-form{padding:14px}}
+.audio-group{margin:12px;min-width:0;border:1px solid #cddbc6;border-radius:10px;padding:4px}.audio-group legend{padding:0 6px;font-weight:700}.audio-group .options{grid-template-columns:auto minmax(90px,1fr);align-items:center}
+.options,.audio-group .options{grid-template-columns:minmax(0,1fr)}
+.options label{display:flex;align-items:center;justify-content:space-between;gap:10px;white-space:nowrap}
+.options label :is(input:not([type=checkbox]),select){width:clamp(64px,32%,200px);min-width:0}
+.options select{border:1px solid #b5c8b2;border-radius:8px;color:var(--ink);background:white;padding:6px;min-height:38px}
+.options label input[type=checkbox]{margin:0;flex:none}
+</style>
+<main><div id="stage" role="img" aria-label="Trò chơi đoán trái cây qua hình ảnh"></div><section id="cover" hidden><h1><span id="cover-title"></span></h1><div id="cover-grid"></div></section><span class="sr" role="status" id="status"></span><footer><p id="hint">Nhìn hình và nói tên quả nhé!</p><button id="restart" disabled>▶ Bắt đầu</button><button id="pause" hidden>Tạm dừng</button><button id="settings" aria-label="Cài đặt cho người lớn" title="Cài đặt cho người lớn" disabled>⚙ Cài đặt</button></footer></main>
+<dialog id="editor" aria-labelledby="editor-title"><form id="data-form">
+<h2 id="editor-title">Cài đặt cho người lớn</h2><details open><summary>Cách chơi</summary>
+<div class="options">
+<label style="grid-column:1/-1">Tiêu đề trò chơi<input id="quizTitle" type="text" maxlength="80" placeholder="Đoán trái cây"></label>
+<label>Thời gian đoán (giây)<input id="guess" type="number" min="0.5" max="120" step="0.1" required></label>
+<label>Hiện đáp án (giây)<input id="reveal" type="number" min="0.5" max="120" step="0.1" required></label>
+</div></details><details><summary>Phông nền</summary><div class="options"><label>Màu nền<input id="background" type="color"></label>
+<label>Họa tiết trái cây<input id="pattern" type="checkbox"></label>
+<label>Nguồn ảnh <select id="bg-mode"><option value="color">Dùng màu nền</option><option value="url">URL bên ngoài</option><option value="file">Tệp trên máy</option></select></label>
+</div><div class="group">
+<input id="bg-url" aria-label="URL ảnh nền" type="url" placeholder="https://…">
+<input id="bg-file" aria-label="Tải ảnh nền" type="file" accept="image/*">
+<img id="bg-preview" hidden alt="Xem trước nền" style="max-width:100%;max-height:120px;margin-top:8px">
+</div></details><details><summary>Âm thanh</summary>
+<fieldset class="audio-group"><legend>Nhạc nền</legend><div class="options">
+<label>Bật nhạc nền<input id="music" type="checkbox"></label>
+<label>Âm lượng nhạc nền<input id="musicVolume" type="range" min="0" max="100"></label>
+</div></fieldset>
+<fieldset class="audio-group"><legend>Hiệu ứng</legend><div class="options">
+<label>Bật hiệu ứng<input id="sound" type="checkbox"></label>
+<label>Âm lượng hiệu ứng<input id="volume" type="range" min="0" max="100"></label>
+</div></fieldset></details><details id="questions"><summary>Bộ câu hỏi</summary><div class="group"><p>Bấm vào tên câu hỏi để chỉnh sửa.</p>
+<div id="rows"></div><button type="button" id="add">+ Thêm câu</button>
+</div></details><p id="error" role="alert"></p><div class="actions"><button type="button" id="cancel">Hủy</button><button class="primary">Lưu</button></div>
+</form></dialog>
+<script src="vendor/phaser.min.js"></script><script src="game.js"></script>
+</html>

@@ -103,6 +103,14 @@ dialog button{color:var(--ink);border:1px solid #bbcab6;min-height:40px}dialog b
 .row .template-field{grid-column:1/-1;display:grid;grid-template-columns:minmax(64px,auto) 1fr;align-items:center;gap:8px}.row [hidden]{display:none!important}.fruit-tile.template-tile{display:grid;place-items:center;font-size:4cqw;color:#073878;text-align:center}
 .row.text-round{grid-template-columns:minmax(0,2fr) minmax(64px,1fr) auto}
 .editable-choice,.stage-setting,.stage-divider{grid-column:1/-1}.editable-choice,.stage-setting{display:flex;gap:10px;align-items:center}.editable-choice .template-field{flex:1}.editable-choice .correct-option{width:20px;height:20px;accent-color:#17584e}.stage-divider{grid-row:1;border-top:2px solid #8eb49a;padding-top:10px;color:#17584e}.row:has(.stage-divider:not([hidden])) .row-tools{grid-row:2}.stage-setting select{width:auto}.preview-mode footer{display:none!important}#question-preview{width:min(900px,94vw)}#question-preview iframe{width:100%;aspect-ratio:16/9;border:0;display:block}
+
+#round-tabs{display:flex;gap:4px;margin:12px 0;flex-wrap:wrap}#round-tabs button[aria-pressed=true]{background:#17584e;color:white}
+#rows{margin:10px 0}.question-card{border:1px solid #cddbc6;background:white;border-radius:10px}.question-card[hidden],.question-body label[hidden]{display:none}
+#questions .question-card summary{display:list-item;background:#f3f7ee;color:#194e42;padding:10px;overflow-wrap:anywhere;cursor:pointer}.question-body{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;padding:12px}
+.question-body>label{display:grid;grid-column:1/-1;gap:3px;color:#244f40;font-weight:600}.question-body input:not([type=radio]),.question-body select{width:100%;min-width:0;border:1px solid #abc2b6;border-radius:6px;padding:7px;font:inherit}
+.question-body>label:has(+.choice-toggle){grid-column:1}.question-body>.choice-toggle{grid-column:2;display:flex;align-items:center;gap:3px;align-self:end;font-size:13px}.question-actions{display:flex;grid-column:1/-1;flex-wrap:wrap;gap:5px}
+#question-search{display:block;width:100%;padding:9px;margin-bottom:8px;border:1px solid #abc2b6;border-radius:8px;font:inherit}.question-card{margin:0}
+.question-checks,.picture-tools{grid-column:1/-1;display:flex;align-items:center;gap:10px;flex-wrap:wrap}.question-checks{border:0;margin:0;padding:0}.question-checks legend{font-weight:600}.question-checks label{display:inline-flex;align-items:center;gap:4px}.question-body .question-checks input[type=checkbox]{width:18px;height:18px;accent-color:#17584e}.picture-tools input[type=file]{width:auto;max-width:100%}.picture-tools img{width:54px;height:54px;object-fit:contain}
 </style>
 <main><div id="stage" role="img" aria-label="Trò chơi đoán hình"></div><section id="cover" hidden><h1><span id="cover-title"></span></h1><div id="cover-grid"></div></section><section id="video-card" hidden><div class="video-stack">
 <div class="video-heading"></div><div class="video-emblem"></div><div class="video-name"></div>
@@ -116,6 +124,13 @@ dialog button{color:var(--ink);border:1px solid #bbcab6;min-height:40px}dialog b
 <label style="grid-column:1/-1">Câu hỏi chung<input id="prompt" type="text" required maxlength="80" pattern=".*\S.*"></label>
 <label>Thời gian đoán (giây)<input id="guess" type="number" min="0.5" max="120" step="0.1" required></label>
 <label>Hiện đáp án (giây)<input id="reveal" type="number" min="0.5" max="120" step="0.1" required></label>
+</div></details><details id="stage-settings"><summary>Chuyển vòng</summary><div class="options">
+<label>Hiện cảnh chuyển vòng<input id="stageEnabled" type="checkbox"></label>
+<label>Hiệu ứng<select id="stageEffect"><option value="curtain">Rèm sân khấu</option><option value="cloud">Mây trôi</option><option value="stars">Trời sao</option></select></label>
+<label>Thời lượng (giây)<input id="stageSeconds" type="number" min="1" max="30" step="0.1" required></label>
+<label>Tiêu đề vòng 2<input id="stageTitle2" maxlength="80" placeholder="Tăng tốc"></label>
+<label>Tiêu đề vòng 3<input id="stageTitle3" maxlength="80" placeholder="Về đích"></label>
+<label>Dòng phụ<input id="stageCaption" maxlength="100" placeholder="Vòng {n} / 3"></label>
 </div></details><details><summary>Phông nền</summary><div class="options"><label>Màu nền<input id="background" type="color"></label>
 <label>Hiệu ứng chuyển động<input id="motion" type="checkbox"></label>
 <label>Họa tiết nền<input id="pattern" type="checkbox"></label>
@@ -164,9 +179,9 @@ dialog button{color:var(--ink);border:1px solid #bbcab6;min-height:40px}dialog b
 <label>Âm lượng hiệu ứng<input id="volume" type="range" min="0" max="100"></label>
 </div></fieldset></details><details id="questions"><summary>Bộ câu hỏi</summary><div class="group"><div class="script-tools"><b id="duration"></b><button type="button" id="import-script">Nhập Excel</button><button type="button" id="export-script">Xuất Excel</button></div>
 <input hidden type="file" id="script-file" accept=".xlsx">
-<p>Xuất .xlsx để lấy mẫu. Sửa Questions theo thứ tự phát, Episode để đổi tiêu đề và thời gian. Xem mã ảnh ở Catalog.</p>
+<p>Xuất .xlsx để lấy mẫu. Sửa Questions theo thứ tự phát, Episode để đổi tiêu đề và thời gian. Xem URL ảnh mẫu ở Catalog.</p>
 <div id="script-report" role="status"></div>
-<button type="button" id="math-demo" hidden>Dùng tập mẫu 3 vòng</button><div id="rows"></div><button type="button" id="add">+ Thêm câu</button> <button type="button" id="add-url">+ Ảnh từ URL</button>
+<button type="button" id="sample-episode">Dùng tập mẫu 3 vòng</button><div id="round-tabs" aria-label="Vòng"></div><input type="search" id="question-search" aria-label="Tìm câu trong vòng" placeholder="Tìm câu trong vòng"><button type="button" id="add">+ Thêm câu</button><div id="rows"></div>
 </div></details><p id="error" role="alert"></p><div class="actions"><button type="button" id="restore-defaults">Khôi phục cài đặt gốc</button><button type="button" id="cancel">Hủy</button><button class="primary">Lưu</button></div>
 </form></dialog>
 <dialog id="question-preview" aria-labelledby="preview-heading"><h2 id="preview-heading">Xem thử</h2><iframe title="Quiz preview"></iframe><output role="status"></output><div class="actions"><button class="reveal">Bật mí</button><button class="back">Quay lại</button></div></dialog>

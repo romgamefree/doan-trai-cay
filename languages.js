@@ -233,3 +233,7 @@ Object.assign(english,{
 Object.assign(english,{'Hiện đếm ngược':'Show countdown','Đếm ngược (giây)':'Countdown (seconds)','Lưới giới thiệu (giây)':'Intro grid (seconds)'});
 Object.assign(english,{'Số nào còn thiếu?':'Which number is missing?','Có tất cả bao nhiêu?':'How many are there altogether?'});
 Object.assign(english,{'Xem thử':'Preview','Vòng':'Round','Tự nhận dạng':'Automatic','Đáp án đúng':'Correct answer','Chuyển sang':'Next round','Bật mí':'Reveal answer','Quay lại':'Back'});
+Object.assign(english,{'Tăng tốc':'Speed up','Về đích':'Finish line','Nhân bản':'Duplicate','Câu hỏi':'Question','Đáp án đúng (A/B/C)':'Correct choice (A/B/C)','Đáp án gợi ý 1':'First suggested answer','Ảnh hoặc URL':'Image or URL'});
+Object.assign(english,{'Tìm câu trong vòng':'Search this round','Hãy thêm câu hỏi cho vòng: ':'Add a question to the round: '});
+Object.assign(english,{'URL ảnh hoặc assets/…':'Image URL or assets/…','Tải ảnh lên':'Upload image','Xóa ảnh':'Remove image','Không đọc được ảnh.':'Could not read the image.','Đang đọc ảnh…':'Reading image…','Hãy tải ảnh lên hoặc nhập URL ảnh.':'Upload an image or enter its URL.'});
+Object.assign(english,{'Chuyển vòng':'Round transitions','Hiện cảnh chuyển vòng':'Show transition scene','Rèm sân khấu':'Stage curtains','Mây trôi':'Drifting clouds','Trời sao':'Starry sky','Tiêu đề vòng 2':'Round 2 title','Tiêu đề vòng 3':'Round 3 title','Dòng phụ':'Subtitle','Vòng {n} / 3':'Round {n} / 3'});

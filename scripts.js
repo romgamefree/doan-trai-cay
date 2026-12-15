@@ -20,7 +20,7 @@ function createScriptBook(items, options) {
     return tab;
   }
   const mode=options.gameplay || 'single';
-  const fields=gameplay[mode].fields;
+  const fields=mode==='math'?[...gameplay.math.fields,'Vòng']:gameplay[mode].fields;
   const quiz = sheet('Questions',[...scriptHeaders[Number(en)],en?'Question':'Câu hỏi riêng',...fields.map(f=>translate(f,options.language))],[32,26,19,54,52,...fields.map(()=>30)]);
   const choices = levels.map(v=>translate(v,options.language));
   for (const [key,answer,level,note,question,...extra] of items) {
@@ -80,6 +80,7 @@ async function readScript(file, local) {
   const columns = hasQuestion ? [1,2,3,4,5] : [1,2,3,4];
   const mode=options.gameplay || 'single';
   gameplay[mode].fields.forEach((_,i)=>columns.push(6+i));
+  if(mode==='math') columns.push(10);
   quiz.eachRow((row,n)=>{
     if(n===1) return;
     const fields = columns.map(i=>value(row.getCell(i)));
@@ -93,7 +94,11 @@ async function readScript(file, local) {
     if(level<0) fail(at('C')+local('Độ khó không hợp lệ.'));
     if(note.length>1000) fail(at('D')+local('Ghi chú quá 1000 ký tự.'));
     if(question.length>80) fail(at('E')+local('Câu hỏi tối đa 80 ký tự.'));
-    items.push([fruit?fruit[0]:image,answer,level,note,question,...extra]);
+    if(mode==='math' && extra[4] && !Object.hasOwn(mathStages,extra[4])) fail(at('J')+local('Giá trị không hợp lệ.'));
+    const item=[fruit?fruit[0]:image,answer,level,note,question,...extra];
+    const problem=roundProblem(mode,item);
+    if(problem) fail(at('F')+local(problem));
+    items.push(item);
   });
   if(!items.length) fail(local('Chưa có câu hỏi.'));
   return {items,options};

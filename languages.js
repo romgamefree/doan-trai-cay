@@ -215,3 +215,21 @@ Object.assign(english,{
   'Ba lựa chọn phải khác nhau và một lựa chọn phải trùng với đáp án.':'Enter three distinct choices, one matching the answer.',
   'Chọn một đáp án nhé!':'Choose an answer!', 'Kể tên theo chữ cái nhé!':'Name something starting with the letter!'
 });
+Object.assign(english,{
+  'Khởi động':'Warm-up','Tìm số bí mật':'Mystery number','Vòng về đích':'Finish line',
+  'Cùng tính kết quả của phép tính nhé!':'Work out the answer!',
+  'Bây giờ mình thử tìm số bị giấu nhé!':'Now try to find the hidden number!',
+  'Đếm từng nhóm hình rồi tìm kết quả nhé!':'Count each group of pictures and find the answer!',
+  'Chào các nhà toán học nhí!':'Hello, little mathematicians!',
+  'Khi thấy dấu hỏi, con hãy nói đáp án trước khi ngôi sao về đích nhé!':'When you see the question mark, say your answer before the star reaches the finish!',
+  'Dùng tập mẫu 3 vòng':'Use three-round sample',
+  'Thay bộ câu hỏi đang soạn bằng tập mẫu 3 vòng?':'Replace the draft questions with the three-round sample?'
+});
+Object.assign(english,{
+  'Hiện lời chào mở đầu':'Show opening greeting',
+  'Hiện lưới giới thiệu':'Show intro grid',
+  'Đếm ngược 3–2–1':'3–2–1 countdown'
+});
+Object.assign(english,{'Hiện đếm ngược':'Show countdown','Đếm ngược (giây)':'Countdown (seconds)','Lưới giới thiệu (giây)':'Intro grid (seconds)'});
+Object.assign(english,{'Số nào còn thiếu?':'Which number is missing?','Có tất cả bao nhiêu?':'How many are there altogether?'});
+Object.assign(english,{'Xem thử':'Preview','Vòng':'Round','Tự nhận dạng':'Automatic','Đáp án đúng':'Correct answer','Chuyển sang':'Next round','Bật mí':'Reveal answer','Quay lại':'Back'});

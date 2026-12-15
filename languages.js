@@ -200,3 +200,18 @@ Object.assign(english,{
   "Cuối video": "End screen",
   "Hiện lời mời cuối video": "Show end prompt"
 });
+
+Object.assign(english,{
+  'Nhìn 1 hình đoán chữ':'One-picture quiz','Nhìn 2 hình đoán chữ':'Two-picture puzzle','Nhìn 3 hình đoán chữ':'Three-picture puzzle',
+  'Ghép hai hình':'Two-picture puzzles','Ghép ba hình':'Three-picture puzzles','Chọn đáp án đúng':'Multiple choice',
+  'Thử thách chữ cái':'Letter challenge','Thử thách tính nhẩm':'Mental math',
+  'Đây là tỉnh thành nào?':'Which province or city is this?', 'Ghép ba hình thành cụm từ nào?':'What phrase do these pictures make?',
+  'Đâu là đáp án đúng?':'Which answer is correct?', 'Kể tên một loại trái cây bắt đầu bằng chữ…':'Name a fruit starting with…',
+  'Kết quả bằng bao nhiêu?':'What is the result?', 'Hình 1':'Picture 1','Hình 2':'Picture 2','Hình 3':'Picture 3',
+  'Chữ cái':'Letter','Gợi ý 2':'Example 2','Gợi ý 3':'Example 3','Phép tính':'Expression','Đáp án gợi ý':'Possible answers',
+  'Ảnh gợi ý 1':'Example image 1','Ảnh gợi ý 2':'Example image 2','Ảnh gợi ý 3':'Example image 3',
+  'Emoji, mã ảnh hoặc URL ảnh':'Emoji, catalog ID or image URL','Hãy nhập một chữ cái.':'Enter a single letter.',
+  'Hãy điền đủ các ô của mẫu chơi.':'Complete the required template fields.',
+  'Ba lựa chọn phải khác nhau và một lựa chọn phải trùng với đáp án.':'Enter three distinct choices, one matching the answer.',
+  'Chọn một đáp án nhé!':'Choose an answer!', 'Kể tên theo chữ cái nhé!':'Name something starting with the letter!'
+});

@@ -53,7 +53,7 @@ dialog button{color:var(--ink);border:1px solid #bbcab6;min-height:40px}dialog b
 #script-report{color:#953d1b;overflow-wrap:anywhere}
 #questions .row{border-bottom:2px solid #c4d4c2}
 .row .prompt{grid-column:1/-1}
-#topic,#quizTitle,#prompt{width:60%;min-width:0}
+#gameplay,#quizTitle,#prompt{width:60%;min-width:0}
 #cover.moving .fruit-tile img{animation:floatImage 3.6s ease-in-out infinite;animation-delay:var(--delay)}
 #cover.moving h1{background:linear-gradient(115deg,#df0825 15%,#ff5042 45%,#df0825 75%);background-size:220% 100%;animation:glowTitle 6s ease-in-out infinite alternate}
 @keyframes floatImage{0%,100%{transform:translateY(1.8%) scale(.96) rotate(-1.5deg)}50%{transform:translateY(-1.8%) rotate(1.5deg)}}
@@ -100,6 +100,8 @@ dialog button{color:var(--ink);border:1px solid #bbcab6;min-height:40px}dialog b
 .fruit-tile.bonus-tile{display:grid;place-items:center;border-color:#ffe655;background:repeating-conic-gradient(from 8deg,#ffffff1c 0deg 12deg,transparent 12deg 24deg),linear-gradient(145deg,#aa53fe,#5530bd)}
 .bonus-tile strong{font:1000 7cqw/1 system-ui;color:#fff264;letter-spacing:-.055em;paint-order:stroke fill;-webkit-text-stroke:.55cqw #371c86;text-shadow:0 .48cqw #371c86}
 #cover.moving .bonus-tile strong{animation:floatImage 1.8s ease-in-out infinite}
+.row .template-field{grid-column:1/-1;display:grid;grid-template-columns:minmax(64px,auto) 1fr;align-items:center;gap:8px}.row [hidden]{display:none!important}.fruit-tile.template-tile{display:grid;place-items:center;font-size:4cqw;color:#073878;text-align:center}
+.row.text-round{grid-template-columns:minmax(0,2fr) minmax(64px,1fr) auto}
 </style>
 <main><div id="stage" role="img" aria-label="Trò chơi đoán hình"></div><section id="cover" hidden><h1><span id="cover-title"></span></h1><div id="cover-grid"></div></section><section id="video-card" hidden><div class="video-stack">
 <div class="video-heading"></div><div class="video-emblem"></div><div class="video-name"></div>
@@ -108,8 +110,7 @@ dialog button{color:var(--ink);border:1px solid #bbcab6;min-height:40px}dialog b
 <dialog id="editor" aria-labelledby="editor-title"><form id="data-form">
 <h2 id="editor-title">Cài đặt cho người lớn</h2><div class="options"><label>Ngôn ngữ<select id="language"><option value="vi">Tiếng Việt</option><option value="en">English</option></select></label></div><details open><summary>Cách chơi</summary>
 <div class="options">
-<label style="grid-column:1/-1">Mẫu chủ đề<select id="topic"><option value="">Chọn để điền tiêu đề và câu hỏi</option><option value="0">Trái cây</option><option value="1">Các loài cá</option><option value="2">Động vật</option><option value="3">Cây cối</option><option value="4">Hành tinh</option><option value="5">Các loại đậu</option><option value="6">Tổng hợp</option></select></label>
-<small style="grid-column:1/-1">Mẫu chỉ đổi chữ. Thêm ảnh chủ đề khác bằng URL trong Bộ câu hỏi.</small>
+<label style="grid-column:1/-1">Mẫu chủ đề<select id="gameplay"></select></label>
 <label style="grid-column:1/-1">Tiêu đề trò chơi<input id="quizTitle" type="text" maxlength="80" placeholder="Đoán trái cây"></label>
 <label style="grid-column:1/-1">Câu hỏi chung<input id="prompt" type="text" required maxlength="80" pattern=".*\S.*"></label>
 <label>Thời gian đoán (giây)<input id="guess" type="number" min="0.5" max="120" step="0.1" required></label>
@@ -162,5 +163,5 @@ dialog button{color:var(--ink);border:1px solid #bbcab6;min-height:40px}dialog b
 <div id="rows"></div><button type="button" id="add">+ Thêm câu</button> <button type="button" id="add-url">+ Ảnh từ URL</button>
 </div></details><p id="error" role="alert"></p><div class="actions"><button type="button" id="restore-defaults">Khôi phục cài đặt gốc</button><button type="button" id="cancel">Hủy</button><button class="primary">Lưu</button></div>
 </form></dialog>
-<script src="vendor/phaser.min.js"></script><script src="languages.js"></script><script src="vendor/exceljs.min.js"></script><script src="scripts.js"></script><script src="backgrounds.js"></script><script src="game.js"></script>
+<script src="vendor/phaser.min.js"></script><script src="languages.js"></script><script src="vendor/exceljs.min.js"></script><script src="gameplay.js"></script><script src="scripts.js"></script><script src="backgrounds.js"></script><script src="game.js"></script>
 </html>

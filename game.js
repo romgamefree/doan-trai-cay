@@ -19,36 +19,6 @@ function isImageUrl(value) {
   catch { return false; }
 }
 
-const topicTemplates = [
-  [
-    "Đoán tên {n} loại quả",
-    "Đây là quả gì?"
-  ],
-  [
-    "Đoán tên {n} loài cá",
-    "Đây là loài cá gì?"
-  ],
-  [
-    "Đoán tên {n} con vật",
-    "Đây là con gì?"
-  ],
-  [
-    "Đoán tên {n} loài cây",
-    "Đây là cây gì?"
-  ],
-  [
-    "Đoán tên {n} hành tinh",
-    "Đây là hành tinh nào?"
-  ],
-  [
-    "Đoán tên {n} loại đậu",
-    "Đây là loại đậu gì?"
-  ],
-  [
-    "Bé đoán hình cùng chơi",
-    "Đây là gì?"
-  ]
-];
 const ctaDefaults={
   "welcomeText": "Chào mừng bé trở lại với",
   "subHeading": "Trước khi bắt đầu…",
@@ -59,13 +29,14 @@ const ctaDefaults={
   "endButton": "Thích & Đăng ký"
 };
 const ctaFields=Object.fromEntries(Object.keys(ctaDefaults).flatMap(key=>[[key+'_vi',''],[key+'_en','']]));
-const defaults = {comicTheme:'blue',...ctaFields,endCTA:true,welcomeTime:2.35,subscribeTime:4.2,videoIntro:true,videoCTA:true,brandEnabled:true,channelName:'',channelLogo:'',brandOpacity:42,prompt:"Đây là quả gì?",language:'vi',quizTitle:'Đoán tên {n} loại quả',guess:5,reveal:3,background:'#07d6c2',motion:!matchMedia("(prefers-reduced-motion: reduce)").matches,pattern:true,sound:true,volume:55,music:true,musicVolume:32};
+const defaults = {gameplay:'single',comicTheme:'blue',...ctaFields,endCTA:true,welcomeTime:2.35,subscribeTime:4.2,videoIntro:true,videoCTA:true,brandEnabled:true,channelName:'',channelLogo:'',brandOpacity:42,prompt:"Đây là quả gì?",language:'vi',quizTitle:'Đoán tên {n} loại quả',guess:5,reveal:3,background:'#07d6c2',motion:!matchMedia("(prefers-reduced-motion: reduce)").matches,pattern:true,sound:true,volume:55,music:true,musicVolume:32};
 const preferences = {...defaults};
 function readOptions(values) {
   for (const [key,initial] of Object.entries(defaults)) {
     const value = values?.[key];
     if (typeof value !== typeof initial) continue;
     if(['welcomeTime','subscribeTime'].includes(key) && !(value>=1 && value<=30)) continue;
+    if(key==='gameplay' && !Object.hasOwn(gameplay,value)) continue;
     if(key==='comicTheme' && !Object.hasOwn(comicThemes,value)) continue;
     if (key === 'language' && !['vi','en'].includes(value)) continue;
     if(key==='channelLogo' && value && !value.startsWith('data:image/png;base64,')) continue;
@@ -131,12 +102,17 @@ try {
   if (isImageUrl(payload?.backgroundImage) || /^data:image\/jpeg;base64,/.test(payload?.backgroundImage))
     backgroundImage = payload.backgroundImage;
   if (Array.isArray(saved) && saved.length && saved.every(row =>
-    Array.isArray(row) && (fruitCatalog.some(([key]) => key === row[0]) || isImageUrl(row[0])) &&
+    Array.isArray(row) && !roundProblem(preferences.gameplay,row) &&
     typeof row[1] === 'string' && row[1].trim() && row[1].length <= 40 &&
-    Number.isInteger(row[2]) && levels[row[2]])) rounds = saved;
+    Number.isInteger(row[2]) && levels[row[2]])) rounds = saved; else preferences.gameplay='single';
 } catch { /* Missing or unavailable storage: keep the built-in questions. */ }
 
 const t = text => translate(text, preferences.language);
+function playHint(){
+  if(['choice','math'].includes(preferences.gameplay)) return t('Chọn một đáp án nhé!');
+  if(preferences.gameplay==='letter') return t('Kể tên theo chữ cái nhé!');
+  return t('Nhìn hình và nói đáp án nhé!');
+}
 const settingsLabels = bindLabels(document.querySelector('#settings'));
 function applyLanguage() {
   document.documentElement.lang = preferences.language;
@@ -149,14 +125,24 @@ function setupEditor(onSave) {
   const editorLabels = bindLabels(editor);
   const title = document.querySelector('#quizTitle');
   const promptField = document.querySelector('#prompt');
-  const topic = document.querySelector('#topic');
-  topic.onchange = () => {
-    if(!topic.value) return;
-    const [heading,question] = topicTemplates[Number(topic.value)];
-    title.value = local(heading);
-    promptField.value = local(question);
-    topic.value = '';
+  const template = document.querySelector('#gameplay');
+  const drafts = new Map();
+  let draftMode;
+  for(const [id,spec] of Object.entries(gameplay)) template.add(new Option(spec.label,id));
+  template.onchange = () => {
+    drafts.set(draftMode,{items:readRows(),heading:title.value,question:promptField.value});
+    draftMode=template.value;
+    const spec=gameplay[draftMode], draft=drafts.get(draftMode);
+    title.value=draft?.heading ?? local(spec.title);
+    promptField.value=draft?.question ?? local(spec.prompt);
+    rows.replaceChildren();
+    (draft?.items ?? templateRounds(draftMode)).forEach(addRow);
+    updateTemplateControls();
   };
+  function updateTemplateControls(){
+    document.querySelector('#add-url').hidden=!usesPhoto(template.value);
+    for(const opt of template.options) opt.text=local(gameplay[opt.value].label);
+  }
   const fruitName = (key,name) => language.value === 'en' ? key.replaceAll('-', ' ') : name;
   function showCTAFields(){
     for(const key of Object.keys(ctaFields)){
@@ -171,9 +157,10 @@ function setupEditor(onSave) {
     showCTAFields();
     error.textContent = '';
     [title,promptField].forEach((input,i)=>{
-      const match=topicTemplates.find(pair=>[pair[i],translate(pair[i],'en')].includes(input.value));
-      if(match) input.value=local(match[i]);
+      const standard=gameplay[template.value][i?'prompt':'title'];
+      if([standard,translate(standard,'en')].includes(input.value)) input.value=local(standard);
     });
+    updateTemplateControls();
     for (const row of rows.children) row.refreshLabels();
   };
   editor.addEventListener('invalid', event => {
@@ -264,7 +251,7 @@ function setupEditor(onSave) {
       if(version===fileVersion) { reading = false; showBackground(); }
     }
   };
-  function addRow([key,name,level,noteText="",question=""]) {
+  function addRow([key,name,level,noteText="",question="",...extra]) {
     const row = document.createElement('div');
     row.className = 'row';
     row.innerHTML = '<img alt=""><select aria-label="Hình minh họa"></select><input aria-label="Đáp án" required maxlength="40"><select aria-label="Độ khó"></select><button type="button" aria-label="Xóa câu">×</button>';
@@ -299,7 +286,7 @@ function setupEditor(onSave) {
         return;
       }
       preview.src = 'assets/'+fruit.value+'.jpg';
-      answer.value = fruit.selectedOptions[0].text;
+      if(template.value==='single') answer.value = fruit.selectedOptions[0].text;
     };
     const note = document.createElement('textarea');
     note.className='note';
@@ -321,27 +308,47 @@ function setupEditor(onSave) {
     row.refreshLabels = () => {
       promptInput.placeholder=local('Câu hỏi riêng (để trống dùng câu hỏi chung)');
       promptInput.setAttribute('aria-label',promptInput.placeholder);
+      answer.placeholder=local(template.value==='letter'?'Gợi ý 1':'Đáp án');
       note.placeholder=local('Lời dẫn / ghi chú (không hiện khi chơi)');
       note.setAttribute('aria-label',note.placeholder);
       up.title=local('Đưa lên');
       down.title=local('Đưa xuống');
-      const auto = fruit.value !== 'custom' && answer.value === fruit.selectedOptions[0].text;
+      const auto = template.value==='single' && fruit.value !== 'custom' && answer.value === fruit.selectedOptions[0].text;
       fruitCatalog.forEach(([id,label],i) => fruit.options[i].text = fruitName(id,label));
       fruit.options[fruitCatalog.length].text = local('Ảnh từ URL');
       if (auto) answer.value = fruit.selectedOptions[0].text;
       levels.forEach((label,i) => difficulty.options[i].text = local(label));
       [fruit,answer,difficulty,remove,url].forEach((field,i) =>
         field.setAttribute('aria-label',local(['Hình minh họa','Đáp án','Độ khó','Xóa câu','URL hình ảnh'][i])));
+      row.querySelectorAll('.template-field').forEach((label,i)=>{
+        label.firstChild.data=local(gameplay[template.value].fields[i]);
+        if(label.lastChild.placeholder) label.lastChild.placeholder=local('Emoji, mã ảnh hoặc URL ảnh');
+      });
       url.placeholder = local('https://… (đường dẫn trực tiếp tới ảnh)');
     };
+    if(!usesPhoto(template.value)){
+      row.classList.add('text-round');
+      for(const field of [preview,fruit,url]) field.hidden=field.disabled=true;
+    }
+    gameplay[template.value].fields.forEach((name,i)=>{
+      const label=document.createElement('label'), input=document.createElement('input');
+      label.className='template-field';
+      label.append(document.createTextNode(local(name)));
+      input.required=template.value!=='letter' || i<3;
+      input.maxLength=template.value==='letter' && !i ? 2 : 2048;
+      if(['pair','triple'].includes(template.value) || !input.required) input.placeholder=local('Emoji, mã ảnh hoặc URL ảnh');
+      input.value=extra[i] ?? '';
+      label.append(input);
+      row.append(label);
+    });
     row.refreshLabels();
     rows.append(row);
   }
   function readRows() {
     return Array.from(rows.children,row=>{
       const [,fruit,answer,difficulty] = row.children;
-      const key = fruit.value==='custom'?row.querySelector('.url').value.trim():fruit.value;
-      return [key,answer.value.trim(),Number(difficulty.value),row.querySelector('.note').value,row.querySelector('.prompt').value.trim()];
+      const key = !usesPhoto(template.value)?'':fruit.value==='custom'?row.querySelector('.url').value.trim():fruit.value;
+      return [key,answer.value.trim(),Number(difficulty.value),row.querySelector('.note').value,row.querySelector('.prompt').value.trim(),...Array.from(row.querySelectorAll('.template-field input'),input=>input.value.trim())];
     });
   }
   const form = document.querySelector('#data-form');
@@ -363,7 +370,7 @@ function setupEditor(onSave) {
   field('export-script').onclick = async()=>{
     if(!form.reportValidity()) return;
     const items = readRows();
-    if(!items.length || items.some(([key,a])=>!a || (!fruitCatalog.some(([id])=>id===key)&&!isImageUrl(key)))){
+    if(!items.length || items.some(row=>!row[1] || roundProblem(template.value,row))){
       report.textContent=local('Kiểm tra lại ảnh và đáp án trước khi xuất.');
       return;
     }
@@ -401,6 +408,9 @@ function setupEditor(onSave) {
         language.onchange();
         for(const key of episodeFields) field(key).value=options[key];
       }
+      template.value=draftMode=options.gameplay || 'single';
+      drafts.clear();
+      updateTemplateControls();
       items.forEach(addRow);
       error.textContent='';
       report.textContent=local('Đã nhập bản nháp. Bấm Lưu để áp dụng.');
@@ -465,6 +475,9 @@ function setupEditor(onSave) {
     rows.replaceChildren();
     editorLabels(language.value);
     showCTAFields();
+    drafts.clear();
+    draftMode=template.value;
+    updateTemplateControls();
     rounds.forEach(addRow);
     error.textContent = '';
     editor.showModal();
@@ -475,6 +488,7 @@ function setupEditor(onSave) {
     rows.lastElementChild.querySelector('.url').focus();
   };
   document.querySelector('#add').onclick = () => {
+    if(!usesPhoto(template.value)){addRow(['','',0]);return;}
     addRow([fruitCatalog[0][0],fruitName(...fruitCatalog[0]),0]);
     rows.lastElementChild.querySelector('select').focus();
   };
@@ -503,8 +517,9 @@ function setupEditor(onSave) {
       error.textContent = local('Cần ít nhất một câu hỏi và mỗi câu phải có đáp án.');
       return;
     }
-    if (next.some(([key]) => !fruitCatalog.some(([id]) => key === id) && !isImageUrl(key))) {
-      error.textContent = local('URL hình ảnh phải bắt đầu bằng http:// hoặc https://.');
+    const invalid=next.findIndex(row=>roundProblem(template.value,row));
+    if(invalid>=0){
+      error.textContent='#'+(invalid+1)+' · '+local(roundProblem(template.value,next[invalid]));
       return;
     }
     const options = {};
@@ -613,7 +628,8 @@ function showCover(){
   const rims=['#ff79bb','#b2f349','#ffda35','#b593ff','#ff9651'];
   grid.replaceChildren();
   for(let i=0;i<10;i++){
-    const [key,name]=rounds[i%rounds.length];
+    const row=rounds[i%rounds.length];
+    const [key,name]=row, clue=row[5];
     const tile=document.createElement('div');
     tile.className='fruit-tile';
     tile.style.setProperty('--delay',(-i*.48)+'s');
@@ -624,10 +640,13 @@ function showCover(){
       count.textContent='+'+(rounds.length-12);
       count.style.fontSize=Math.min(7.4,23/count.textContent.length)+'cqw';
       tile.append(count);
+    }else if(!key && !isClueImage(clue)){
+      tile.classList.add('template-tile');tile.textContent=clue;
     }else{
       const img=new Image();
       img.alt=name;
-      img.src=isImageUrl(key)?key:'assets/'+key+'.jpg';
+      const source=key || clue;
+      img.src=isImageUrl(source)?source:'assets/'+source+'.jpg';
       tile.append(img);
     }
     grid.append(tile);
@@ -717,7 +736,7 @@ class FruitQuiz extends Phaser.Scene {
       if (this.paused) pauseAudio(); else resumeAudio();
       document.querySelector('#hint').textContent = this.paused ? t('Đã tạm dừng') :
         this.phase === 'countdown' ? t('Sẵn sàng nào!') :
-        this.phase === 'answer' ? t('Đây là đáp án!') : t('Nhìn hình và nói đáp án nhé!');
+        this.phase === 'answer' ? t('Đây là đáp án!') : playHint();
       pauseButton.textContent = this.paused ? t('Tiếp tục') : t('Tạm dừng');
     };
     this.ready();
@@ -748,7 +767,7 @@ class FruitQuiz extends Phaser.Scene {
     restartButton.textContent = t('▶ Bắt đầu');
     restartButton.hidden = false;
     pauseButton.hidden = true;
-    document.querySelector('#hint').textContent = message === displayTitle() ? t('Nhìn hình và nói đáp án nhé!') : message;
+    document.querySelector('#hint').textContent = message === displayTitle() ? playHint() : message;
     statusText.textContent = message;
   }
 
@@ -763,18 +782,20 @@ class FruitQuiz extends Phaser.Scene {
     restartButton.disabled = true;
     let current = 0;
     try {
-      for (const [key] of rounds) {
+      for (const row of rounds) {
         current++;
-        if (this.textures.exists(key)) continue;
-        const photo = new Image();
-        photo.src = isImageUrl(key) ? key : 'assets/'+key+'.jpg';
-        let timeout;
-        try {
-          await Promise.race([photo.decode(), new Promise((_,reject) => {
-            timeout = setTimeout(() => reject(new Error('timeout')),15000);
-          })]);
-        } finally { clearTimeout(timeout); }
-        this.textures.addImage(key,photo);
+        for(const key of roundImages(preferences.gameplay,row)){
+          if (this.textures.exists(key)) continue;
+          const photo = new Image();
+          photo.src = isImageUrl(key) ? key : 'assets/'+key+'.jpg';
+          let timeout;
+          try {
+            await Promise.race([photo.decode(), new Promise((_,reject) => {
+              timeout = setTimeout(() => reject(new Error('timeout')),15000);
+            })]);
+          } finally { clearTimeout(timeout); }
+          this.textures.addImage(key,photo);
+        }
       }
       restartButton.textContent = t('Chơi lại');
       cover.hidden=true;
@@ -970,7 +991,7 @@ class FruitQuiz extends Phaser.Scene {
     this.elapsed=0;
     this.paused=false;
     pauseButton.hidden = false;
-    document.querySelector('#hint').textContent = t('Nhìn hình và nói đáp án nhé!');
+    document.querySelector('#hint').textContent = playHint();
     pauseButton.disabled=false;
     pauseButton.textContent=t('Tạm dừng');
     const [key]=rounds[index];
@@ -991,21 +1012,80 @@ class FruitQuiz extends Phaser.Scene {
     this.title.setWordWrapWidth(680,true);
     this.title.setScale(Math.min(1,700/this.title.width,108/this.title.height));
     this.layer.add(this.title);
-    const paper=this.add.graphics();
-    paper.fillStyle(0x073878,.35).fillRoundedRect(-370,-211,740,444,44);
-    paper.fillStyle(0xffffff).fillRoundedRect(-370,-222,740,444,44);
-    const photo=this.add.image(0,0,key);
-    photo.setScale(Math.min(680/photo.width,414/photo.height));
-    this.card=this.add.container(640,352,[paper,photo]);
-    this.layer.add(this.card);
-    this.photo=photo;
-    this.photoScale=photo.scaleX;
+    this.photo=null;
+    this.choiceTiles=null;
+    if(preferences.gameplay==='single'){
+      const paper=this.add.graphics();
+      paper.fillStyle(0x073878,.35).fillRoundedRect(-370,-211,740,444,44);
+      paper.fillStyle(0xffffff).fillRoundedRect(-370,-222,740,444,44);
+      const photo=this.add.image(0,0,key);
+      photo.setScale(Math.min(680/photo.width,414/photo.height));
+      this.card=this.add.container(640,352,[paper,photo]);
+      this.layer.add(this.card);
+      this.photo=photo;
+      this.photoScale=photo.scaleX;
+    }else this.buildTemplate(rounds[index]);
     if(preferences.motion) this.animateRound();
     // Keep the time cue below the photo, with a single moving marker.
     this.timer=this.add.graphics();
     this.layer.add(this.timer);
     this.drawTimer(1);
     statusText.textContent=t('Câu ')+(index+1)+t(' trên ')+rounds.length+'. '+question+' — '+preferences.guess+t(' giây.');
+  }
+
+  templateTile(x,y,w,h,value,image=false){
+    const bg=this.add.graphics();
+    bg.fillStyle(0x073878,.45).fillRoundedRect(x-w/2,y-h/2+7,w,h,32);
+    bg.fillStyle(0xffffff).fillRoundedRect(x-w/2,y-h/2,w,h,32);
+    this.card.add(bg);
+    if(image && this.textures.exists(value)){
+      const photo=this.add.image(x,y,value);
+      photo.setScale(Math.min((w-24)/photo.width,(h-24)/photo.height));
+      this.card.add(photo);
+    }else{
+      const label=this.label(x,y,value,Math.min(144,h*.48),'#123673');
+      label.setScale(Math.min(1,(w-38)/label.width));
+      this.card.add(label);
+    }
+    return bg;
+  }
+
+  buildTemplate(row){
+    const key=row[0], fields=row.slice(5), mode=preferences.gameplay;
+    this.card=this.add.container(640,352);
+    this.layer.add(this.card);
+    if(mode==='pair' || mode==='triple'){
+      const spacing=mode==='pair'?410:355;
+      fields.forEach((value,i)=>this.templateTile((i-(fields.length-1)/2)*spacing,0,spacing-28,326,value,isClueImage(value)));
+      return;
+    }
+    if(mode==='letter'){
+      this.templateTile(0,0,370,288,fields[0]);
+      return;
+    }
+    const math=mode==='math';
+    if(math){
+      const expression=fields[0].includes('=')?fields[0]:fields[0]+' = ?';
+      const label=this.label(0,-74,expression,108).setStroke('#103777',12);
+      this.card.add(this.fitTitle(label));
+    }else this.templateTile(-310,0,510,374,key,true);
+    this.choiceTiles=fields.slice(-3).map((value,i)=>{
+      const x=math?(i-1)*388:286, y=math?146:(i-1)*122, w=math?350:534;
+      const bg=this.templateTile(x,y,w,84,'');
+      const badge=this.add.circle(x-w/2+45,y,34,0xe24453);
+      this.card.add([badge,this.label(badge.x,y,'ABC'[i],35)]);
+      const label=this.label(x+32,y,value,42,'#122f54');
+      label.setScale(Math.min(1,(w-110)/label.width));
+      this.card.add(label);
+      const hit=this.add.zone(x,y,w,84).setInteractive({useHandCursor:true});
+      hit.on('pointerdown',()=>{
+        if(this.phase!=='guess' || this.paused || editor.open) return;
+        badge.setFillStyle(value===row[1]?0x368646:0xaa2639);
+        this.elapsed=preferences.guess*1000;
+      });
+      this.card.add(hit);
+      return {value,bg,x,y,w};
+    });
   }
 
   drawTimer(fraction) {
@@ -1128,8 +1208,8 @@ class FruitQuiz extends Phaser.Scene {
     if(this.phase==='guess'){
       const enter=Phaser.Math.Easing.Back.Out(Math.min(1,t/.38));
       this.card.setScale(.87+.13*enter).setY(352+16*(1-enter)+5*Math.sin(t*2));
-      this.photo.setScale(this.photoScale*(.969+.031*Math.sin(t*1.8)));
-      this.photo.setAngle(1.2*Math.sin(t*1.6)*(this.index%2?1:-1));
+      this.photo?.setScale(this.photoScale*(.969+.031*Math.sin(t*1.8)));
+      this.photo?.setAngle(1.2*Math.sin(t*1.6)*(this.index%2?1:-1));
     }else{
       const pop=Phaser.Math.Easing.Back.Out(Math.min(1,t/.34));
       this.answerLabel.setScale(this.answerScale*(.72+.28*pop));
@@ -1184,8 +1264,20 @@ class FruitQuiz extends Phaser.Scene {
       this.title.setScale(1).setText(t('Đáp án là…')).setFontSize(46);
       this.card.setAngle(0).setScale(.96).setY(330);
       const name=rounds[this.index][1];
-      this.photo.setScale(this.photoScale).setAngle(0);
-      this.answerLabel=this.fitTitle(this.label(640,613,name,78,'#ffeb65').setStroke('#073878',13));
+      this.photo?.setScale(this.photoScale).setAngle(0);
+      if(preferences.gameplay==='letter'){
+        this.title.setText(t('Đáp án gợi ý'));
+        this.card.removeAll(true);
+        [name,...rounds[this.index].slice(6,8)].forEach((word,i)=>{
+          const x=(i-1)*395, image=rounds[this.index][8+i];
+          if(image) this.templateTile(x,-36,355,244,image,isClueImage(image));
+          this.templateTile(x,image?144:0,355,94,word);
+        });
+      }
+      if(this.choiceTiles) this.choiceTiles.forEach(({value,bg,x,y,w})=>{
+        if(value===name) bg.fillStyle(0xb5f269).fillRoundedRect(x-w/2,y-42,w,84,36);
+      });
+      this.answerLabel=this.fitTitle(this.label(640,613,preferences.gameplay==='letter'?'':name,78,'#ffeb65').setStroke('#073878',13));
       this.answerScale=this.answerLabel.scaleX;
       this.layer.add(this.answerLabel);
       if(preferences.motion) this.animateRound();
